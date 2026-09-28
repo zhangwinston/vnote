@@ -363,8 +363,18 @@ void MarkdownEditor::showImageInsertDialog(quint64 p_requestId, const QString &p
     return;
   }
   const auto generation = m_imageInsertionGeneration;
+  // zhangyw add download image from special site
+  auto cursor = m_textEdit->textCursor();
+  auto p_block = cursor.block().previous();
+  QString marker("@@");
+  QString new_referer;
+  if (p_block.isValid() && (p_block.text().startsWith(marker)) && p_block.length() > 10) {
+    new_referer = p_block.text().mid(2, p_block.length() - 1);
+  }
+  // zhangyw add download image from special site
+
   ImageInsertDialog dialog(tr("Insert Image"), p_selectedText, "", "", m_services.get<ConfigMgr2>(),
-                           true, this);
+                           new_referer, true, this);
   dialog.setEncryptedNote(m_protectedBuffer);
   if (m_protectedBuffer) {
     connect(m_services.get<BufferService>()->asQObject(), SIGNAL(protectedLockingChanged(bool)),
@@ -1647,7 +1657,8 @@ void MarkdownEditor::insertImageFromMimeData(const QMimeData *p_source, bool p_b
   const QPointer<MarkdownEditor> guard(this);
   const QString bufferId = m_buffer2 ? m_buffer2->id() : QString();
   QPointer<ImageInsertDialog> dialog(new ImageInsertDialog(
-      tr("Insert Image From Clipboard"), "", "", "", m_services.get<ConfigMgr2>(), false, this));
+      tr("Insert Image From Clipboard"), "", "", "", m_services.get<ConfigMgr2>(), "", false,
+      this));
   const auto cleanup = qScopeGuard([dialog] { delete dialog.data(); });
   dialog->setImage(image);
   dialog->setImageSource(ImageInsertDialog::Source::ImageData);
@@ -1724,10 +1735,21 @@ void MarkdownEditor::insertImageFromUrl(const QString &p_url, bool p_quiet, bool
     }
     return;
   }
+  // zhangyw add download image from special site
+  auto cursor = m_textEdit->textCursor();
+  auto p_block = cursor.block().previous();
+  QString marker("@@");
+  QString new_referer;
+  if (p_block.isValid() && (p_block.text().startsWith(marker)) && p_block.length() > 10) {
+    new_referer = p_block.text().mid(2, p_block.length() - 1);
+  }
+  // zhangyw add download image from special site
+
   const QPointer<MarkdownEditor> guard(this);
   const QString bufferId = m_buffer2 ? m_buffer2->id() : QString();
   QPointer<ImageInsertDialog> dialog(new ImageInsertDialog(
-      tr("Insert Image From URL"), "", "", "", m_services.get<ConfigMgr2>(), false, this));
+      tr("Insert Image From URL"), "", "", "", m_services.get<ConfigMgr2>(), new_referer, false,
+      this));
   const auto cleanup = qScopeGuard([dialog] { delete dialog.data(); });
   dialog->setEncryptedNote(m_protectedBuffer);
   dialog->setInsertAsBase64(p_base64);
@@ -2146,7 +2168,25 @@ void MarkdownEditor::fetchImagesToLocalAndReplace(QString &p_text) {
       if (imageUrl.startsWith(QStringLiteral("//"))) {
         imageUrl.prepend(QStringLiteral("https:"));
       }
-      QByteArray data = NetworkAccess::request(QUrl(imageUrl)).m_data;
+
+      // zhangyw add download image from special site
+      auto doc = document();
+      QTextBlock p_block = doc->firstBlock();
+      QString marker("@@");
+      QString new_referer;
+      if (p_block.isValid() && (p_block.text().startsWith(marker)) && p_block.length() > 10) {
+        new_referer = p_block.text().mid(2, p_block.length() - 1);
+      }
+      NetworkAccess::RawHeaderPairs rawHeader;
+      if (new_referer != "") {
+        rawHeader.push_back(qMakePair(QByteArray("referer"), new_referer.toUtf8()));
+      }
+      // zhangyw add download image from special site
+
+      // zhangyw modify download image from special site
+      QByteArray data = NetworkAccess::request(QUrl(imageUrl), rawHeader).m_data;
+      // QByteArray data = NetworkAccess::request(QUrl(imageUrl)).m_data;
+
       if (!data.isEmpty()) {
         // Prefer the suffix from the real data.
         auto suffix = ImageUtils::guessImageSuffix(data);

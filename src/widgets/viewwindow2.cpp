@@ -7,6 +7,7 @@
 #include <QDragEnterEvent>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -20,6 +21,7 @@
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -50,6 +52,9 @@
 #include <gui/utils/iconutils.h>
 #include <gui/utils/textcursorpreserver.h>
 #include <gui/utils/widgetutils.h>
+
+#include <utils/noteautorename.h>
+#include <utils/pathutils.h>
 
 #include "../utils/scrollpreservationpolicy.h"
 
@@ -914,6 +919,17 @@ bool ViewWindow2::confirmBufferClose(bool p_force, BufferCleanup &p_cleanup) {
     }
   }
 
+  // Auto-saved default-named notes are unmodified, so the Save/Discard prompt
+  // above never runs. Offer a first-line rename here instead. Cancelling the
+  // dialog still closes the window; force-close and in-window buffer
+  // replacement skip it.
+  if (!p_force && !m_bufferReplacementInProgress) {
+    const QString renameTo = promptSuggestedRename();
+    if (!renameTo.isEmpty()) {
+      applySuggestedRename(renameTo);
+    }
+  }
+
   return true;
 }
 
@@ -1559,6 +1575,12 @@ bool ViewWindow2::save() {
     return shared.save() && checkpoint.unchanged() && !needsEditFlush() && !m_editorDirty &&
            !m_waitingForWriter;
   }
+  // Prompt before writing so a close-with-Save path only shows one rename
+  // dialog (aboutToClose's unmodified branch is skipped after a successful
+  // save that already renamed, or after Discard). Auto-save does not call
+  // this method. Close-time saves skip the prompt; the close path offers the
+  // rename after the buffer cleanup instead.
+  const QString renameTo = m_closing ? QString() : promptSuggestedRename();
   const auto current = [&]() {
     return checkpoint.unchanged() && !hasPendingEdits() &&
            (!bufferService || bufferService->isActiveWriter(m_buffer.id(), key));
@@ -1588,7 +1610,15 @@ bool ViewWindow2::save() {
     // FileChanged ignore or FileMissing token), so future changes re-prompt.
     m_externalChangeDismissed = false;
     emit statusChanged();
-    return current();
+    // Validate the save before renaming: applySuggestedRename() fires the
+    // NodeAfterRename hook synchronously, which rebinds this window's buffer
+    // and would flip a successful save into a reported failure if current()
+    // ran afterwards.
+    const bool currentOk = current();
+    if (currentOk && !renameTo.isEmpty()) {
+      applySuggestedRename(renameTo);
+    }
+    return currentOk;
   } else {
     // Save failed — restore dirty state.
     m_editorDirty = true;
@@ -1597,6 +1627,74 @@ bool ViewWindow2::save() {
   }
 
   return ok;
+}
+
+QString ViewWindow2::promptSuggestedRename() {
+  if (!m_buffer.isValid() || m_buffer.isReadOnly()) {
+    return QString();
+  }
+
+  const NodeIdentifier &nodeId = m_buffer.nodeId();
+  if (!nodeId.isValid() || nodeId.isVirtual()) {
+    return QString();
+  }
+
+  const QString currentName = getName();
+  const QString suggested = NoteAutoRename::suggestedFileName(currentName, getLatestContent());
+  if (suggested.isEmpty()) {
+    return QString();
+  }
+
+  bool ok = false;
+  QString name =
+      QInputDialog::getText(this, tr("Rename Note"), tr("Name:"), QLineEdit::Normal, suggested, &ok)
+          .trimmed();
+  if (!ok || name.isEmpty()) {
+    return QString();
+  }
+
+  const QString currentSuffix = QFileInfo(currentName).suffix();
+  if (QFileInfo(name).completeSuffix().isEmpty() && !currentSuffix.isEmpty()) {
+    name += QLatin1Char('.') + currentSuffix;
+  }
+
+  if (!PathUtils::isLegalFileName(name)) {
+    showMessage(tr("Invalid file name: %1").arg(name));
+    return QString();
+  }
+  return name;
+}
+
+bool ViewWindow2::applySuggestedRename(const QString &p_newName) {
+  if (p_newName.isEmpty() || !m_buffer.isValid()) {
+    return false;
+  }
+
+  const NodeIdentifier nodeId = m_buffer.nodeId();
+  const QString currentName = getName();
+  if (p_newName.compare(currentName, Qt::CaseInsensitive) == 0) {
+    return true;
+  }
+
+  auto *notebooks = m_services.get<NotebookCoreService>();
+  if (!notebooks) {
+    return false;
+  }
+
+  QString uniqueName =
+      notebooks->getAvailableName(nodeId.notebookId, nodeId.parentPath(), p_newName);
+  if (uniqueName.isEmpty()) {
+    uniqueName = p_newName;
+  }
+  if (uniqueName.compare(currentName, Qt::CaseInsensitive) == 0) {
+    return true;
+  }
+
+  if (!notebooks->renameFile(nodeId.notebookId, nodeId.relativePath, uniqueName)) {
+    showMessage(tr("Failed to rename note to \"%1\".").arg(uniqueName));
+    return false;
+  }
+  return true;
 }
 
 void ViewWindow2::reinterpretWithEncoding(const QString &p_codecName) {
@@ -2566,6 +2664,15 @@ void ViewWindow2::updatePreviewShortcutScope(bool p_nestedViewFocused) {
     }
     m_previewScopedShortcuts.clear();
   }
+}
+
+void ViewWindow2::showEvent(QShowEvent *p_event) {
+  QFrame::showEvent(p_event);
+  // Session-restored / background tabs may have skipped a usable resize while
+  // hidden; re-apply when the window becomes visible, and once more after the
+  // parent layout (main window / docks) finishes settling.
+  applyReadableWidth();
+  QTimer::singleShot(0, this, [this]() { applyReadableWidth(); });
 }
 
 bool ViewWindow2::eventFilter(QObject *p_obj, QEvent *p_event) {
