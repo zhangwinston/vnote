@@ -432,7 +432,7 @@ jobs:
           path: ${{env.CI_WORKSPACE}}/build/VNote-${{env.VNOTE_VER}}-linux-${{ matrix.arch }}.AppImage
 
       - name: Update Continuous Build Release
-        if: github.ref == 'refs/heads/master'
+        if: github.ref == 'refs/heads/refine'
         shell: bash
         working-directory: ${{env.CI_WORKSPACE}}/build
         env:
