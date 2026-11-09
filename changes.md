@@ -1,5 +1,7 @@
 # Changes
 
+## Unreleased
+
 ## v4.18.0
 A feature release with heading-anchor link search and navigation across Markdown, Typst and Mind Map notes, WebDAV collection takeover and TLS opt-out, notebook path variable expansion, Windows export-tool downloads, and editor and TODO refinements on top of VNote 4.17.1:
 
