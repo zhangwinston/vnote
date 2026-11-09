@@ -1,5 +1,7 @@
 # Changes
 
+## Unreleased
+
 ## v4.16.1
 A maintenance release with faster Markdown viewer opening, lighter Graph View and autosave behavior, and more responsive search on top of VNote 4.16.0:
 
