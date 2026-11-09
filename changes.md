@@ -1,5 +1,7 @@
 # Changes
 
+## Unreleased
+
 ## v4.20.0
 This release adds native AsciiDoc notes, Markdown highlight comments and images in TODO tasks on top of VNote 4.19.0:
 
