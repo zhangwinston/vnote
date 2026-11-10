@@ -2122,8 +2122,8 @@ QByteArray BufferService::encodeContent(const QString &p_bufferId, const QString
   return resolveCodec(it.value())->fromUnicode(text);
 }
 
-QString BufferService::decodeContent(const QString &p_bufferId, const QByteArrayView &p_raw) const {
-  NoteOpenTrace perf("buffer.decode_content", true);
+QString BufferService::decodeContent(const QString &p_bufferId,
+                                     const QByteArrayViewCompat &p_raw) const {
   auto it = m_bufferEncodings.constFind(p_bufferId);
   perf.checkpoint("encoding_lookup_done");
   if (it == m_bufferEncodings.constEnd()) {
@@ -2504,8 +2504,8 @@ QByteArray BufferService::getContentRaw(const Buffer2 &p_buffer, VxCoreError *p_
   return result;
 }
 
-QByteArrayView BufferService::peekContentRaw(const Buffer2 &p_buffer, VxCoreError *p_error) const {
-  NoteOpenTrace perf("buffer.peek_raw", true);
+QByteArrayViewCompat BufferService::peekContentRaw(const Buffer2 &p_buffer,
+                                                   VxCoreError *p_error) const {
   if (!p_buffer.isEncrypted() && ordinarySaveBusy(p_buffer.id())) {
     if (p_error)
       *p_error = VXCORE_ERR_INVALID_STATE;
@@ -2515,7 +2515,7 @@ QByteArrayView BufferService::peekContentRaw(const Buffer2 &p_buffer, VxCoreErro
   if (!p_buffer.isEncrypted()) {
     return BufferCoreService::peekContentRaw(p_buffer.m_bufferId, p_error);
   }
-  QByteArrayView result;
+  QByteArrayViewCompat result;
   const auto error = withProtectedBuffer(p_buffer, false, [&]() {
     perf.checkpoint("protected_admission_done");
     // A borrowed view cannot outlive a concurrently mutating worker. Ordinary
@@ -3819,8 +3819,8 @@ bool BufferService::removeObsoleteAttachments(const Buffer2 &p_buffer) {
     const auto notebookId = nodeId.notebookId.toUtf8();
     const auto filePath = nodeId.relativePath.toUtf8();
     char *outPath = nullptr;
-    const auto pathError = vxcore_node_get_attachments_folder(m_context, notebookId.constData(),
-                                                              filePath.constData(), &outPath);
+    const auto pathError = vxcore_node_get_attachments_folder(
+        m_context, notebookId.constData(), filePath.constData(), &outPath);
     const auto folder = cstrToQString(outPath);
     if (pathError != VXCORE_OK || folder.isEmpty()) {
       qWarning() << "removeObsoleteAttachments: cannot resolve attachment folder"
@@ -3841,8 +3841,8 @@ bool BufferService::removeObsoleteAttachments(const Buffer2 &p_buffer) {
       return false;
     }
     const auto json = QJsonDocument(attachments).toJson(QJsonDocument::Compact);
-    const auto error = vxcore_file_update_attachments(m_context, notebookId.constData(),
-                                                      filePath.constData(), json.constData());
+    const auto error = vxcore_file_update_attachments(
+        m_context, notebookId.constData(), filePath.constData(), json.constData());
     if (error != VXCORE_OK) {
       qWarning() << "removeObsoleteAttachments failed:"
                  << QString::fromUtf8(vxcore_error_message(error));
