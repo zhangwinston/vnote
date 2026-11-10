@@ -72,6 +72,7 @@
 #include <utils/autostartutils.h>
 #include <utils/docsutils.h>
 #include <vtextedit/spellchecker.h>
+#ifdef VTEXTEDIT_ENABLE_TYPST
 #include <vtextedit/typstruntime.h>
 #include <vxcore/vxcore.h>
 #include <widgets/editors/markdownviewerpool.h>
@@ -834,9 +835,11 @@ int main(int argc, char *argv[]) {
     startup.checkpoint("theme");
 
     // Outlives every editor and accepted-close image scan; native calls drain on teardown.
+#ifdef VTEXTEDIT_ENABLE_TYPST
     vte::TypstRuntime typstRuntime;
     serviceLocator.registerService<vte::TypstRuntime>(&typstRuntime);
     startup.checkpoint("typst_runtime");
+#endif
 
     // Shared QtWebEngine profile with a disk HTTP cache. Declared here (before MainWindow2) so
     // that stack destruction tears the window - and every page using this profile - down first.

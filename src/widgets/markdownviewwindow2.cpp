@@ -1521,6 +1521,7 @@ bool MarkdownViewWindow2::setupViewer() {
   if (m_protectedView) {
     auto *profiles = getServices().get<WebEngineProfileService>();
     auto *profile = m_protectedView->page.profile;
+#ifdef VTEXTEDIT_ENABLE_TYPST
     adapterObj->setProtectedTypstAuthorization(m_protectedView->page.isAuthorized);
     adapterObj->setProtectedSyntaxContext(getBuffer(), m_protectedView->page.isAuthorized);
     connect(profiles, &WebEngineProfileService::protectedProfileRevoked, adapterObj,
@@ -1537,6 +1538,7 @@ bool MarkdownViewWindow2::setupViewer() {
             &MarkdownViewerAdapter::revokeProtectedSyntax);
     connect(profiles, &QObject::destroyed, adapterObj,
             &MarkdownViewerAdapter::revokeProtectedSyntax);
+#endif // VTEXTEDIT_ENABLE_TYPST
   }
   m_viewer->setController(m_windowController);
   updateSectionNumberOptions();
