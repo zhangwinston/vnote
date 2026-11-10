@@ -357,7 +357,14 @@ void HtmlTemplateService::updateMarkdownViewerTemplate(const MarkdownEditorConfi
     opts.m_plantUmlFormat = p_config.getPlantUmlFormat();
     opts.m_plantUmlWebService = p_config.getPlantUmlWebService();
     opts.m_webGraphviz = p_config.getWebGraphviz();
-    opts.m_mathRenderer = p_config.getMathRenderer();
+    const QString mathRenderer = p_config.getMathRenderer();
+#ifdef VTEXTEDIT_ENABLE_TYPST
+    opts.m_mathRenderer = mathRenderer;
+#else
+    // No typst.js / native Typst bridge in the Qt 5 variant; degrade to KaTeX.
+    opts.m_mathRenderer =
+        mathRenderer == QStringLiteral("typst") ? QStringLiteral("katex") : mathRenderer;
+#endif
     opts.m_mathJaxScript = p_config.getMathJaxScript();
     opts.m_constrainImageWidthEnabled = p_config.getConstrainImageWidthEnabled();
     opts.m_imageAlignCenterEnabled = p_config.getImageAlignCenterEnabled();
@@ -540,7 +547,9 @@ QString HtmlTemplateService::protectedMarkdownViewerTemplate(
                          QStringLiteral("web/js/graphviz.js"),
                          QStringLiteral("web/js/turndown.js"),
                          QStringLiteral("web/js/markjs.js"),
+#ifdef VTEXTEDIT_ENABLE_TYPST
                          QStringLiteral("web/js/typst.js"),
+#endif
                          QStringLiteral("web/js/markdownwebjobs.js")};
   scripts += c_presentationScripts;
   QStringList lazyScripts = {QStringLiteral("web/js/katex/katex.min.js"),
@@ -635,8 +644,12 @@ QString HtmlTemplateService::protectedMarkdownViewerTemplate(
   }
 
   MarkdownWebGlobalOptions options;
+#ifdef VTEXTEDIT_ENABLE_TYPST
   options.m_mathRenderer =
       p_mathRenderer == QStringLiteral("typst") ? QStringLiteral("typst") : QStringLiteral("katex");
+#else
+  options.m_mathRenderer = QStringLiteral("katex");
+#endif
   options.m_webPlantUml = false;
   options.m_webGraphviz = true;
   options.m_protectFromXss = true;

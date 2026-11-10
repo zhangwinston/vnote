@@ -22,11 +22,14 @@
 #include <gui/services/themeservice.h>
 #include <gui/utils/imageutils.h>
 #include <utils/sectionnumberutils.h>
+#ifdef VTEXTEDIT_ENABLE_TYPST
 #include <vtextedit/typstfragmentrenderer.h>
 #include <vtextedit/typstruntime.h>
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 using namespace vnotex;
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 namespace {
 constexpr qsizetype c_maxTypstSource = 64 * 1024;
 constexpr qsizetype c_maxTypstQueuedSource = 2 * 1024 * 1024;
@@ -110,6 +113,7 @@ QJsonObject typstResult(const vte::TypstFragmentRenderer::Result &p_result) {
           {QStringLiteral("error"), QString()}};
 }
 } // namespace
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 MarkdownViewerAdapter::Position::Position(int p_lineNumber, const QString &p_anchor)
     : m_lineNumber(p_lineNumber), m_anchor(p_anchor) {}
@@ -140,6 +144,7 @@ MarkdownViewerAdapter::MarkdownViewerAdapter(ServiceLocator &p_services, QObject
 }
 
 MarkdownViewerAdapter::~MarkdownViewerAdapter() {
+#ifdef VTEXTEDIT_ENABLE_TYPST
   m_retiringTypst = true;
   m_contentRequested = false;
   delete m_codeHighlightController;
@@ -148,6 +153,7 @@ MarkdownViewerAdapter::~MarkdownViewerAdapter() {
   m_typstIds.clear();
   // Facade destruction suppresses callbacks and releases native work without waiting.
   delete m_typstRenderer;
+#endif // VTEXTEDIT_ENABLE_TYPST
 }
 
 void MarkdownViewerAdapter::setProtectedView(bool p_protected) {
@@ -162,11 +168,14 @@ void MarkdownViewerAdapter::setProtectedView(bool p_protected) {
   m_codeHighlightController->setProtectedView(p_protected);
   if (!guard)
     return;
+#ifdef VTEXTEDIT_ENABLE_TYPST
   revokeProtectedTypst();
+#endif
   if (guard)
     retireSavedContent();
 }
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 void MarkdownViewerAdapter::setProtectedTypstAuthorization(std::function<bool()> p_authorize) {
   if (!m_protectedView || m_retiringTypst) {
     return;
@@ -360,7 +369,9 @@ void MarkdownViewerAdapter::setRenderedHtml(QString p_generation, const QString 
   m_codeHighlightController->setDocument(p_generation);
   if (!guard || guard->getResetGeneration() != resetGeneration || p_generation != m_generation)
     return;
+#ifdef VTEXTEDIT_ENABLE_TYPST
   retireTypst(QString(), true);
+#endif
   if (!guard || guard->getResetGeneration() != resetGeneration || p_generation != m_generation) {
     return;
   }
@@ -799,8 +810,10 @@ void MarkdownViewerAdapter::setSavedContent(const QString &p_generation,
 }
 
 void MarkdownViewerAdapter::reset() {
+#ifdef VTEXTEDIT_ENABLE_TYPST
   // Block admission through all cancellation signals, including nested resets/unprotects.
   const bool retiring = std::exchange(m_retiringTypst, true);
+#endif // VTEXTEDIT_ENABLE_TYPST
   const bool cancelContent = std::exchange(m_contentRequested, false);
   m_generation.clear();
   m_finishedGeneration.clear();
@@ -831,10 +844,12 @@ void MarkdownViewerAdapter::reset() {
   if (!guard) {
     return;
   }
+#ifdef VTEXTEDIT_ENABLE_TYPST
   retireTypst();
   if (guard) {
     m_retiringTypst = retiring;
   }
+#endif // VTEXTEDIT_ENABLE_TYPST
 }
 
 void MarkdownViewerAdapter::renderGraph(quint64 p_id, quint64 p_index, const QString &p_format,
@@ -885,6 +900,7 @@ void MarkdownViewerAdapter::renderGraph(quint64 p_id, quint64 p_index, const QSt
   }
 }
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 void MarkdownViewerAdapter::renderTypstMath(const QString &p_id, const QString &p_scope,
                                             const QString &p_source, bool p_display,
                                             const QString &p_foreground) {
@@ -1072,6 +1088,7 @@ void MarkdownViewerAdapter::retireTypst(const QString &p_scope, bool p_readersOn
   startNextTypst();
 }
 
+#endif // VTEXTEDIT_ENABLE_TYPST
 void MarkdownViewerAdapter::onPdfRenderReady() { emit pdfRenderReady(); }
 
 void MarkdownViewerAdapter::toggleTaskListItem(const QString &p_generation, int p_lineNumber,
