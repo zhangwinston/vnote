@@ -183,6 +183,7 @@ void MarkdownWebJobHost::ensureProtectedSession() {
   auto *channel = new QWebChannel(page);
   auto *adapter = new MarkdownViewerAdapter(m_services, page);
   adapter->setProtectedView(true);
+#ifdef VTEXTEDIT_ENABLE_TYPST
   auto *profile = runtime.profile.profile;
   adapter->setProtectedTypstAuthorization(runtime.profile.isAuthorized);
   adapter->setProtectedSyntaxContext(m_buffer, runtime.profile.isAuthorized);
@@ -197,6 +198,7 @@ void MarkdownWebJobHost::ensureProtectedSession() {
   connect(profiles, &QObject::destroyed, adapter, &MarkdownViewerAdapter::revokeProtectedTypst);
   connect(profile, &QObject::destroyed, adapter, &MarkdownViewerAdapter::revokeProtectedSyntax);
   connect(profiles, &QObject::destroyed, adapter, &MarkdownViewerAdapter::revokeProtectedSyntax);
+#endif // VTEXTEDIT_ENABLE_TYPST
   channel->registerObject(QStringLiteral("vxAdapter"), adapter);
   page->setWebChannel(channel);
   runtime.session = new WebViewJobSession(page, channel, page);
