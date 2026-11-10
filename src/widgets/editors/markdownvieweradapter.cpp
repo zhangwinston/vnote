@@ -18,6 +18,7 @@
 #include <core/servicelocator.h>
 #include <gui/services/themeservice.h>
 #include <gui/utils/imageutils.h>
+#include <utils/qtcompat.h>
 #include <utils/sectionnumberutils.h>
 
 using namespace vnotex;
