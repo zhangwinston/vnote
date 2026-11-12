@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+* Restore Typst math rendering in generated and protected Markdown viewer templates on Qt 6 by propagating the Typst compile definition to core_services, which previously compiled the silent KaTeX fallback
+* Skip the suggested-rename prompt for notes without a default name or with an unavailable source instead of throwing during buffer replacement
 
 ## v4.20.0
 This release adds native AsciiDoc notes, Markdown highlight comments and images in TODO tasks on top of VNote 4.19.0:
