@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+* Restore Typst math rendering in generated and protected Markdown viewer templates on Qt 6 by propagating the Typst compile definition to core_services, which previously compiled the silent KaTeX fallback
+* Skip the suggested-rename prompt for notes without a default name or with an unavailable source instead of throwing during buffer replacement
 
 ## v4.18.0
 A feature release with heading-anchor link search and navigation across Markdown, Typst and Mind Map notes, WebDAV collection takeover and TLS opt-out, notebook path variable expansion, Windows export-tool downloads, and editor and TODO refinements on top of VNote 4.17.1:
