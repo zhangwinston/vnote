@@ -633,8 +633,7 @@ jobs:
     # The continuous-build DMG upload lives inside this job (the formal
     # [Release] step below keeps its own master-only condition), so the job
     # gate must admit refine pushes too.
-    if: >-
-      github.ref == 'refs/heads/refine' || github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/refine'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -657,7 +656,13 @@ jobs:
           path: ${{runner.workspace}}/build
 
       - name: Update Continuous Build Release
+<<<<<<< HEAD
         if: github.ref == 'refs/heads/refine'
+=======
+        if: >-
+          github.ref == 'refs/heads/refine' &&
+          !startsWith(github.event.head_commit.message, '[Release]')
+>>>>>>> d0aeb77c (fix(ci): gate continuous-build assets on refine only)
         shell: bash
         working-directory: ${{runner.workspace}}/build
         env:
