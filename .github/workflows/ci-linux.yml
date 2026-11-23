@@ -432,7 +432,13 @@ jobs:
           path: ${{env.CI_WORKSPACE}}/build/VNote-${{env.VNOTE_VER}}-linux-${{ matrix.arch }}.AppImage
 
       - name: Update Continuous Build Release
+<<<<<<< HEAD
         if: github.ref == 'refs/heads/refine'
+=======
+        if: >-
+          github.ref == 'refs/heads/refine' &&
+          !startsWith(github.event.head_commit.message, '[Release]')
+>>>>>>> d0aeb77c (fix(ci): gate continuous-build assets on refine only)
         shell: bash
         working-directory: ${{env.CI_WORKSPACE}}/build
         env:
