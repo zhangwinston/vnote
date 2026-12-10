@@ -2125,6 +2125,7 @@ QByteArray BufferService::encodeContent(const QString &p_bufferId, const QString
 
 QString BufferService::decodeContent(const QString &p_bufferId,
                                      const QByteArrayViewCompat &p_raw) const {
+  NoteOpenTrace perf("buffer.decode_content", true);
   auto it = m_bufferEncodings.constFind(p_bufferId);
   perf.checkpoint("encoding_lookup_done");
   if (it == m_bufferEncodings.constEnd()) {
@@ -2507,6 +2508,7 @@ QByteArray BufferService::getContentRaw(const Buffer2 &p_buffer, VxCoreError *p_
 
 QByteArrayViewCompat BufferService::peekContentRaw(const Buffer2 &p_buffer,
                                                    VxCoreError *p_error) const {
+  NoteOpenTrace perf("buffer.peek_raw", true);
   if (!p_buffer.isEncrypted() && ordinarySaveBusy(p_buffer.id())) {
     if (p_error)
       *p_error = VXCORE_ERR_INVALID_STATE;
