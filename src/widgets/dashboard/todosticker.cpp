@@ -142,7 +142,7 @@ protected:
           QApplication::clipboard()->supportsSelection() && !m_line->isReadOnly() &&
           m_line->isEnabled()) {
         if (containsLineBreak(QApplication::clipboard()->text(QClipboard::Selection))) {
-          m_line->setCursorPosition(m_line->cursorPositionAt(mouse->position().toPoint()));
+          m_line->setCursorPosition(m_line->cursorPositionAt(eventPosition(*mouse)));
           pasteSingleLine(m_line, QClipboard::Selection);
           mouse->accept();
           return true;
