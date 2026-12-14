@@ -125,6 +125,15 @@ if(NOT QT_DEFAULT_MAJOR_VERSION GREATER 5)
     string(REGEX REPLACE "(<file alias=\"[^\"]*\">)[^<]*docs/(changes[^<]*)</file>"
                          "\\1${VX_DOCS_REL}/\\2</file>"
                          VX_EXTRA_QRC_TEXT "${VX_EXTRA_QRC_TEXT}")
+    # The syntax-highlighting LICENSE entries point at the submodule the same
+    # way (../../../libs/vtextedit/libs/syntax-highlighting/LICENSES); re-derive
+    # them from the copy's location too, or the Windows sibling-build layout
+    # cannot find the license files when compiling vnote_extra.rcc.
+    file(RELATIVE_PATH VX_SYNHI_LICENSES_REL "${VX_EXTRA_QRC_DIR}"
+        "${CMAKE_CURRENT_LIST_DIR}/../libs/vtextedit/libs/syntax-highlighting/LICENSES")
+    string(REGEX REPLACE "(<file alias=\"[^\"]*\">)[^<]*libs/syntax-highlighting/LICENSES/"
+                         "\\1${VX_SYNHI_LICENSES_REL}/"
+                         VX_EXTRA_QRC_TEXT "${VX_EXTRA_QRC_TEXT}")
     file(WRITE "${VX_EXTRA_QRC_DIR}/extra-qt5.qrc" "${VX_EXTRA_QRC_TEXT}")
     set(VX_EXTRA_QRC_FILE "${VX_EXTRA_QRC_DIR}/extra-qt5.qrc")
     message(STATUS "Qt 5 build: pdf.js assets excluded from extra resources "
