@@ -200,6 +200,7 @@ void MarkdownViewerAdapter::revokeProtectedTypst() {
 bool MarkdownViewerAdapter::isTypstAuthorized() const {
   return !m_protectedView || (m_protectedTypstAuthorization && m_protectedTypstAuthorization());
 }
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 void MarkdownViewerAdapter::initializeSyntaxHighlighting() {
   auto *themes = m_services ? m_services->get<ThemeService>() : nullptr;

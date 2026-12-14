@@ -74,6 +74,7 @@
 #include <vtextedit/spellchecker.h>
 #ifdef VTEXTEDIT_ENABLE_TYPST
 #include <vtextedit/typstruntime.h>
+#endif
 #include <vxcore/vxcore.h>
 #include <widgets/editors/markdownviewerpool.h>
 #include <widgets/editors/markdownwebjobhost.h>
