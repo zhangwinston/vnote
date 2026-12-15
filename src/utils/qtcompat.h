@@ -154,9 +154,12 @@ QMetaObject::Connection connectSingleShot(Sender &&p_sender, Signal &&p_signal, 
   *connection = QObject::connect(
       std::forward<Sender>(p_sender), std::forward<Signal>(p_signal),
       std::forward<Context>(p_context),
-      [functor = std::forward<Functor>(p_functor), connection]() mutable {
+      // A generic lambda forwards the signal's arguments to the functor, so
+      // single-shot works for parameterised signals (e.g. finished(Result))
+      // as well as parameter-free ones.
+      [functor = std::forward<Functor>(p_functor), connection](auto &&... p_args) mutable {
         QObject::disconnect(*connection);
-        functor();
+        functor(std::forward<decltype(p_args)>(p_args)...);
       },
       p_type);
   return *connection;
