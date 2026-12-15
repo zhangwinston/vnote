@@ -34,6 +34,7 @@
 #include <utils/pathutils.h>
 #include <vxcore/notebook_json_keys.h>
 #include <widgets/locationinputsearchhelper.h>
+#include <utils/qtcompat.h>
 using namespace vnotex;
 
 namespace {
@@ -1972,7 +1973,9 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
     const QPointer<LocationInputSearchController> guard(this);
     const QString projectRoot = p_job.source.typstProjectRoot;
     const bool memoryOnly = p_job.source.typstMemoryOnly;
-    connect(
+    // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
+    // self-disconnects on first delivery the same way on Qt 5.
+    vnotex::connectSingleShot(
         m_typstCompiler.get(), &vte::TypstCompiler::finished, this,
         [guard, requestId, cacheKey, projectRoot,
          memoryOnly](const vte::TypstCompiler::Result &p_result) {
@@ -2012,8 +2015,7 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
           }
           guard->onHeadingJobFinished(requestId, cacheKey, std::move(items), std::move(depStamps),
                                       QString());
-        },
-        Qt::SingleShotConnection);
+        });
 
     if (!m_typstCompiler->compileHeadings(sourceText)) {
       m_typstCompiler.reset();
@@ -2032,17 +2034,18 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
 
   auto *watcher = new QFutureWatcher<SyncOutlineJobResult>();
   const QPointer<LocationInputSearchController> guard(this);
-  connect(
+  // takeResult + SingleShotConnection are Qt 6 only; the qtcompat helpers
+  // provide the same single-delivery + non-blocking result semantics on Qt 5.
+  vnotex::connectSingleShot(
       watcher, &QFutureWatcher<SyncOutlineJobResult>::finished, watcher,
       [watcher, guard, requestId, cacheKey]() {
-        auto output = watcher->future().takeResult();
+        auto output = vnotex::futureTakeResult(watcher->future());
         watcher->deleteLater();
         if (guard) {
           guard->onHeadingJobFinished(requestId, cacheKey, std::move(output.items), {},
                                       output.error);
         }
-      },
-      Qt::SingleShotConnection);
+      });
 
   watcher->setFuture(QtConcurrent::run([format, filePath, utf8Bytes, hasBytes, worker]() {
     SyncOutlineJobResult res;
