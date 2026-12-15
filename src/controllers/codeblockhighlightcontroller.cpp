@@ -12,6 +12,7 @@
 
 #include <core/servicelocator.h>
 #include <core/services/bufferservice.h>
+#include <utils/qtcompat.h>
 
 using namespace vnotex;
 
@@ -417,15 +418,17 @@ void CodeBlockHighlightController::startNext() {
   m_active = std::move(m_pending);
   auto *watcher = new QFutureWatcher<Output>();
   const QPointer<CodeBlockHighlightController> guard(this);
-  connect(
+  // QFuture::takeResult and Qt::SingleShotConnection are Qt 6 only; the
+  // qtcompat helpers provide the same single-delivery + non-blocking result
+  // semantics on Qt 5.
+  vnotex::connectSingleShot(
       watcher, &QFutureWatcher<Output>::finished, watcher,
       [watcher, guard]() {
-        auto output = watcher->future().takeResult();
+        auto output = vnotex::futureTakeResult(watcher->future());
         watcher->deleteLater();
         if (guard)
           guard->complete(std::move(output));
-      },
-      Qt::SingleShotConnection);
+      });
   watcher->setFuture(
       Input::run(std::move(m_active->input), m_active->cancelled, std::move(m_active->lease)));
 }
