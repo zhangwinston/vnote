@@ -3,6 +3,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QCalendarWidget>
+#include <QScreen>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -708,7 +709,7 @@ protected:
           QApplication::clipboard()->supportsSelection() && !m_line->isReadOnly() &&
           m_line->isEnabled()) {
         if (containsLineBreak(QApplication::clipboard()->text(QClipboard::Selection))) {
-          m_line->setCursorPosition(m_line->cursorPositionAt(mouse->position().toPoint()));
+          m_line->setCursorPosition(m_line->cursorPositionAt(eventPosition(*mouse)));
           pasteSingleLine(m_line, QClipboard::Selection);
           mouse->accept();
           return true;
@@ -2062,7 +2063,9 @@ QVector<NavigationTarget> TodoEditor::getNavigationTargets() {
     }
     const QPointer<QAbstractButton> button(p_button);
     const auto rect = button->rect();
-    targets.append({button, rect, [current, button, rect]() {
+    // QPointer<QAbstractButton> -> QPointer<QWidget> converting construction is
+    // Qt 6 only; pass the pointer through data() for the aggregate init.
+    targets.append(NavigationTarget{button.data(), rect, [current, button, rect]() {
                       if (current() && button && button->isVisible() && button->isEnabled() &&
                           button->rect() == rect) {
                         button->click();
@@ -3492,7 +3495,7 @@ bool TodoEditor::eventFilter(QObject *p_object, QEvent *p_event) {
         containsLineBreak(QApplication::clipboard()->text(QClipboard::Selection))) {
       const QPointer<TodoEditor> self(this);
       endTyping();
-      line->setCursorPosition(line->cursorPositionAt(mouse->position().toPoint()));
+      line->setCursorPosition(line->cursorPositionAt(eventPosition(*mouse)));
       pasteSingleLine(line, QClipboard::Selection);
       if (self) {
         endTyping();
