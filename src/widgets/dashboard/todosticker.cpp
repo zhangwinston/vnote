@@ -37,6 +37,8 @@
 #include <gui/services/themeservice.h>
 #include <gui/utils/iconutils.h>
 #include <models/todomodels.h>
+#include <utils/qtcompat.h>
+
 #include <widgets/editors/todotaskview.h>
 
 using namespace vnotex;
