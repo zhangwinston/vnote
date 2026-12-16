@@ -280,7 +280,9 @@ private:
   QString m_activeHeadingTargetNotebookId;
   bool m_activeHeadingIsCurrentBuffer = false;
   std::unique_ptr<HeadingJob> m_pendingHeadingJob;
+  #ifdef VTEXTEDIT_ENABLE_TYPST
   std::unique_ptr<vte::TypstCompiler> m_typstCompiler;
+  #endif
   QHash<QString, CachedOutline> m_outlineCache;
   QStringList m_outlineCacheOrder;
   SyncOutlineWorkerFn m_syncOutlineWorker;
