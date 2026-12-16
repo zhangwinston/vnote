@@ -138,6 +138,13 @@ template <typename T> T futureTakeResult(QFuture<T> p_future) {
 #endif
 }
 
+template <typename F, typename... A>
+auto invokeWithArgs(F &p_f, A &&... p_args) -> decltype(void(p_f(std::forward<A>(p_args)...))) {
+  p_f(std::forward<A>(p_args)...);
+}
+template <typename F>
+void invokeWithArgs(F &p_f, ...) { p_f(); }
+
 // Qt::SingleShotConnection is Qt 6 only. The Qt 5 branch self-disconnects on
 // first delivery; the shared holder is released when the connection (and with
 // it the lambda) is destroyed, whether or not the signal ever fired.
@@ -154,12 +161,14 @@ QMetaObject::Connection connectSingleShot(Sender &&p_sender, Signal &&p_signal, 
   *connection = QObject::connect(
       std::forward<Sender>(p_sender), std::forward<Signal>(p_signal),
       std::forward<Context>(p_context),
-      // A generic lambda forwards the signal's arguments to the functor, so
-      // single-shot works for parameterised signals (e.g. finished(Result))
-      // as well as parameter-free ones.
+      // A generic lambda forwards the signal's arguments to the functor so
+      // single-shot works for parameterised signals (e.g. finished(Result));
+      // the invokeWithArgs pair discards the delivered arguments when the
+      // functor takes none (the C-ellipsis overload ranks below the
+      // SFINAE-constrained one).
       [functor = std::forward<Functor>(p_functor), connection](auto &&... p_args) mutable {
         QObject::disconnect(*connection);
-        functor(std::forward<decltype(p_args)>(p_args)...);
+        invokeWithArgs(functor, std::forward<decltype(p_args)>(p_args)...);
       },
       p_type);
   return *connection;
