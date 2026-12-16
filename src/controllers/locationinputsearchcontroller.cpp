@@ -221,7 +221,9 @@ LocationInputSearchController::LocationInputSearchController(QObject *p_parent)
 
 LocationInputSearchController::~LocationInputSearchController() {
   cancelPendingSearch();
+#ifdef VTEXTEDIT_ENABLE_TYPST
   m_typstCompiler.reset();
+#endif
   disconnect(m_searchFinishedConn);
   disconnect(m_searchFailedConn);
   disconnect(m_searchCancelledConn);
@@ -1937,6 +1939,7 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
   const QString cacheKey = p_job.source.cacheKey;
 
   if (p_job.source.format == FileOutlineExtractor::Format::Typst) {
+#ifdef VTEXTEDIT_ENABLE_TYPST
     auto *runtime = m_services ? m_services->get<vte::TypstRuntime>() : nullptr;
     if (!runtime || !runtime->isAvailable()) {
       onHeadingJobFinished(requestId, cacheKey, {}, {}, tr("Typst runtime is unavailable"));
@@ -2023,6 +2026,12 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
                            tr("Failed to start Typst outline compile"));
     }
     return;
+#else
+    // The Typst editor is not built on Qt 5 (.typst notes open via the system
+    // default application), so there are no headings to offer.
+    onHeadingJobFinished(requestId, cacheKey, {}, {}, QString());
+    return;
+#endif
   }
 
   // Markdown / MindMap: immutable worker inputs + self-cleaning QFutureWatcher.

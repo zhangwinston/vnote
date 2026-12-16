@@ -143,6 +143,7 @@ public:
   }
 };
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 class TypstNoteLinkExtractor final : public INoteLinkExtractor {
 public:
   QString fileTypeName() const override { return QStringLiteral("Typst"); }
@@ -174,6 +175,7 @@ public:
     return VXCORE_OK;
   }
 };
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 class TodoNoteLinkExtractor final : public INoteLinkExtractor {
 public:
@@ -539,12 +541,16 @@ void registerExtractor(NotebookCoreService &p_notebooks, const INoteLinkExtracto
 void vnotex::registerNoteLinkExtractors(NotebookCoreService &p_notebooks) {
   static const MindMapNoteLinkExtractor c_mindMapExtractor;
   static const AsciiDocNoteLinkExtractor c_asciiDocExtractor;
+#ifdef VTEXTEDIT_ENABLE_TYPST
   static const TypstNoteLinkExtractor c_typstExtractor;
+#endif
   static const TodoNoteLinkExtractor c_todoExtractor;
   static const RichTextNoteLinkExtractor c_richTextExtractor;
   registerExtractor(p_notebooks, c_mindMapExtractor);
   registerExtractor(p_notebooks, c_asciiDocExtractor);
+#ifdef VTEXTEDIT_ENABLE_TYPST
   registerExtractor(p_notebooks, c_typstExtractor);
+#endif
   registerExtractor(p_notebooks, c_todoExtractor);
   registerExtractor(p_notebooks, c_richTextExtractor);
 }
