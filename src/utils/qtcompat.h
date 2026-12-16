@@ -138,12 +138,22 @@ template <typename T> T futureTakeResult(QFuture<T> p_future) {
 #endif
 }
 
+// int/long tag dispatch: the int overload wins (exact int() conversion) when
+// the functor accepts the delivered arguments; the SFINAE-substituted long
+// overload calls the functor with none when it does not.
 template <typename F, typename... A>
-auto invokeWithArgs(F &p_f, A &&... p_args) -> decltype(void(p_f(std::forward<A>(p_args)...))) {
+auto invokeWithArgsImpl(F &p_f, int, A &&... p_args)
+    -> decltype(void(p_f(std::forward<A>(p_args)...))) {
   p_f(std::forward<A>(p_args)...);
 }
 template <typename F>
-void invokeWithArgs(F &p_f, ...) { p_f(); }
+void invokeWithArgsImpl(F &p_f, long) {
+  p_f();
+}
+template <typename F, typename... A>
+void invokeWithArgs(F &p_f, A &&... p_args) {
+  invokeWithArgsImpl(p_f, int(), std::forward<A>(p_args)...);
+}
 
 // Qt::SingleShotConnection is Qt 6 only. The Qt 5 branch self-disconnects on
 // first delivery; the shared holder is released when the connection (and with
