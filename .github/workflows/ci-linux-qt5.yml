@@ -202,6 +202,12 @@ jobs:
           mv VNote*.AppImage fixpackage/
           pushd fixpackage
           ./VNote*.AppImage --appimage-extract
+          # The extracted root dir can come back 0700 (the squashfs stores the
+          # staging AppDir root's mode); the repack appimagetool refuses
+          # anything below 0755 on the AppDir root. Normalize both the root
+          # and every entry (no packaged path may stay unreadable).
+          chmod 0755 squashfs-root
+          chmod -R a+rX squashfs-root
           # Remove the bundled libfontconfig so the host's libfontconfig +
           # /etc/fonts config is used at runtime: the bundled one drops the
           # XDG user font dir (~/.local/share/fonts) from the scan (#2712).
