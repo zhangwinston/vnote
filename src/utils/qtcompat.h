@@ -146,8 +146,8 @@ auto invokeWithArgsImpl(F &p_f, int, A &&... p_args)
     -> decltype(void(p_f(std::forward<A>(p_args)...))) {
   p_f(std::forward<A>(p_args)...);
 }
-template <typename F>
-void invokeWithArgsImpl(F &p_f, long) {
+template <typename F, typename... A>
+void invokeWithArgsImpl(F &p_f, long, A &&... /*delivered args the functor ignores*/) {
   p_f();
 }
 template <typename F, typename... A>
