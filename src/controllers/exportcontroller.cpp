@@ -46,7 +46,9 @@ public:
         broadcastState(false);
       }
     });
-    connect(&m_process, &QProcess::finished, this,
+    // QProcess::finished is overloaded on Qt 5; QOverload selects the
+    // (int, ExitStatus) form on both Qt majors.
+    connect(&m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this](int p_exitCode, QProcess::ExitStatus p_exitStatus) {
               if (!m_busy || m_shuttingDown) {
                 return;
