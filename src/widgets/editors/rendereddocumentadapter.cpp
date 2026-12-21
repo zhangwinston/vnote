@@ -1,6 +1,5 @@
 #include "rendereddocumentadapter.h"
 
-#include <QByteArrayView>
 #include <QDateTime>
 #include <QPointer>
 #include <QStringView>
@@ -12,12 +11,16 @@
 
 #include <core/logging.h>
 #include <core/servicelocator.h>
+#include <utils/qtcompat.h>
+#ifdef VTEXTEDIT_ENABLE_TYPST
 #include <vtextedit/typstfragmentrenderer.h>
 #include <vtextedit/typstruntime.h>
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 using namespace vnotex;
 
 namespace {
+#ifdef VTEXTEDIT_ENABLE_TYPST
 constexpr qsizetype c_maxTypstSource = 64 * 1024;
 constexpr qsizetype c_maxTypstQueuedSource = 2 * 1024 * 1024;
 constexpr qsizetype c_maxTypstWaiting = 32;
@@ -85,7 +88,7 @@ QJsonObject typstResult(const vte::TypstFragmentRenderer::Result &p_result) {
   }
   const auto width = p_result.m_sizePt.width();
   const auto height = p_result.m_sizePt.height();
-  const QByteArrayView svg(p_result.m_svg);
+  const QByteArrayViewCompat svg(p_result.m_svg);
   if (!p_result.isSuccess() || svg.isEmpty() || svg.size() > c_maxTypstSvg || !svg.isValidUtf8() ||
       svg.contains('\0') || !std::isfinite(width) || !std::isfinite(height) ||
       !std::isfinite(p_result.m_baselinePt) || width <= 0 || height <= 0 ||
@@ -99,6 +102,7 @@ QJsonObject typstResult(const vte::TypstFragmentRenderer::Result &p_result) {
           {QStringLiteral("pageCount"), p_result.m_pageCount},
           {QStringLiteral("error"), QString()}};
 }
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 QString imageDataUrl(const QByteArray &p_data, const QString &p_mime) {
   if (p_data.isEmpty() || p_mime.isEmpty())
@@ -121,6 +125,7 @@ RenderedDocumentAdapter::RenderedDocumentAdapter(ServiceLocator *p_services, QOb
     : WebViewAdapter(p_parent), m_services(p_services) {}
 
 RenderedDocumentAdapter::~RenderedDocumentAdapter() {
+#ifdef VTEXTEDIT_ENABLE_TYPST
   m_retiringTypst = true;
   m_contentRequested = false;
   m_typstActive.reset();
@@ -128,6 +133,7 @@ RenderedDocumentAdapter::~RenderedDocumentAdapter() {
   m_typstIds.clear();
   // Facade destruction suppresses callbacks and releases native work without waiting.
   delete m_typstRenderer;
+#endif // VTEXTEDIT_ENABLE_TYPST
 }
 
 void RenderedDocumentAdapter::setAsciiDoc(const QString &p_token,
@@ -180,7 +186,7 @@ void RenderedDocumentAdapter::setAsciiDoc(const QString &p_token,
         language == QStringLiteral("plantuml") || language == QStringLiteral("puml");
     if (plantUml && !m_requestPlantUml)
       continue;
-    const auto body = source.sliced(block.m_bodyStart, block.m_bodyEnd - block.m_bodyStart);
+    const auto body = source.mid(block.m_bodyStart, block.m_bodyEnd - block.m_bodyStart);
     if (plantUml || language == QStringLiteral("typst"))
       ++m_nativeBodies[language][body];
     m_pendingDiagrams.append(QJsonObject{{QStringLiteral("language"), language},
@@ -288,7 +294,9 @@ void RenderedDocumentAdapter::publish(QString p_generation, const QString &p_htm
   if (!prepareDocument(p_generation) || !guard || guard->getResetGeneration() != resetGeneration ||
       p_generation != m_generation)
     return;
+#ifdef VTEXTEDIT_ENABLE_TYPST
   retireTypst(QString(), true);
+#endif
   if (!guard || guard->getResetGeneration() != resetGeneration || p_generation != m_generation) {
     return;
   }
@@ -462,7 +470,9 @@ void RenderedDocumentAdapter::retireSavedContent() {
 
 void RenderedDocumentAdapter::cancelDocumentWork() {
   m_nativeBodies.clear();
+#ifdef VTEXTEDIT_ENABLE_TYPST
   retireTypst({}, true);
+#endif
 }
 
 void RenderedDocumentAdapter::saveContent() {
@@ -529,8 +539,10 @@ void RenderedDocumentAdapter::pageReset() {
 }
 
 void RenderedDocumentAdapter::reset() {
+#ifdef VTEXTEDIT_ENABLE_TYPST
   // Block admission through all cancellation signals, including nested resets/unprotects.
   const bool retiring = std::exchange(m_retiringTypst, true);
+#endif // VTEXTEDIT_ENABLE_TYPST
   const bool cancelContent = std::exchange(m_contentRequested, false);
   clearDocument();
   // Base reset clears pending actions even if the page was already unready.
@@ -548,10 +560,12 @@ void RenderedDocumentAdapter::reset() {
   if (!guard) {
     return;
   }
+#ifdef VTEXTEDIT_ENABLE_TYPST
   retireTypst();
   if (guard) {
     m_retiringTypst = retiring;
   }
+#endif // VTEXTEDIT_ENABLE_TYPST
 }
 
 void RenderedDocumentAdapter::failPage() {
@@ -561,19 +575,24 @@ void RenderedDocumentAdapter::failPage() {
     emit workFailed(tr("The document viewer is unavailable."));
 }
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 bool RenderedDocumentAdapter::isTypstAuthorized() const {
   if (m_strictDocument)
     return isReady() && m_pageEpoch == getResetGeneration() && documentCurrent();
   return !m_protectedView || (m_protectedTypstAuthorization && m_protectedTypstAuthorization());
 }
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 void RenderedDocumentAdapter::setPreviewJob(const QString &p_scope, const QString &p_body) {
+#ifdef VTEXTEDIT_ENABLE_TYPST
   const auto retired = std::exchange(m_previewScope, p_scope);
   m_previewBody = p_body;
   if (!retired.isEmpty())
     retireTypst(retired);
+#endif // VTEXTEDIT_ENABLE_TYPST
 }
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 void RenderedDocumentAdapter::renderTypstBlock(const QString &p_id, const QString &p_scope,
                                                const QString &p_source,
                                                const QString &p_foreground) {
@@ -767,3 +786,4 @@ void RenderedDocumentAdapter::retireTypst(const QString &p_scope, bool p_readers
   }
   startNextTypst();
 }
+#endif // VTEXTEDIT_ENABLE_TYPST

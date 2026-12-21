@@ -14,9 +14,11 @@
 
 #include <vtextedit/asciidocdocument.h>
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 namespace vte {
 class TypstFragmentRenderer;
 }
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 namespace vnotex {
 class RenderedDocumentViewer;
@@ -73,10 +75,12 @@ public slots:
                        const QString &p_bodyClassList);
 
   void onPdfRenderReady();
+#ifdef VTEXTEDIT_ENABLE_TYPST
   void renderTypstBlock(const QString &p_id, const QString &p_scope, const QString &p_source,
                         const QString &p_foreground);
 
   void cancelTypst(const QString &p_scope);
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 signals:
   void asciiDocUpdated(const QString &p_html, const QString &p_generation, const QString &p_css,
@@ -91,7 +95,9 @@ signals:
   void scrollRequested(bool p_up);
   void persistentLineRequested(const QString &p_generation, int p_lineNumber);
   void contentRequested(const QString &p_generation);
+#ifdef VTEXTEDIT_ENABLE_TYPST
   void typstReady(const QString &p_id, const QJsonObject &p_result);
+#endif // VTEXTEDIT_ENABLE_TYPST
 
   // All rendering work has finished.
   void workFinished();
@@ -122,15 +128,19 @@ protected:
   virtual void dispatchPosition(const Position &p_position);
   void retireSavedContent();
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
   void enqueueTypst(const QString &p_id, const QString &p_scope, const QString &p_source,
                     bool p_display, const QString &p_foreground, bool p_markup);
   // Empty scope retires all work, or only reader work when p_readersOnly is true.
   void retireTypst(const QString &p_scope = QString(), bool p_readersOnly = false);
+#endif // VTEXTEDIT_ENABLE_TYPST
 
   ServiceLocator *m_services = nullptr;
   bool m_protectedView = false;
+#ifdef VTEXTEDIT_ENABLE_TYPST
   std::function<bool()> m_protectedTypstAuthorization;
   bool m_retiringTypst = false;
+#endif // VTEXTEDIT_ENABLE_TYPST
   QString m_generation;
   QString m_finishedGeneration;
   QString m_settledGeneration;
@@ -149,8 +159,10 @@ private:
   bool isInstalled(const QString &p_generation) const;
   void dispatchHtml(QString p_generation);
   void terminateWork(const QString &p_generation, const QString &p_error, bool p_cancelled);
+#ifdef VTEXTEDIT_ENABLE_TYPST
   bool isTypstAuthorized() const;
   void startNextTypst();
+#endif // VTEXTEDIT_ENABLE_TYPST
   void setPreviewJob(const QString &p_scope, const QString &p_body);
 
   // Only the AsciiDoc factory binds these native capabilities. A channel
@@ -181,6 +193,7 @@ private:
   // Owned by dispatchHtml(), including across reentrant document resets.
   bool m_dispatchingHtml = false;
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
   struct TypstRequest {
     QString m_id;
     QString m_scope;
@@ -199,6 +212,7 @@ private:
   qsizetype m_typstQueuedBytes = 0;
   // A cancelled owner can be gone while the facade still owes its terminal callback.
   bool m_typstInFlight = false;
+#endif // VTEXTEDIT_ENABLE_TYPST
 };
 } // namespace vnotex
 
