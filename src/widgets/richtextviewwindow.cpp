@@ -1151,7 +1151,8 @@ bool RichTextViewWindow::insertImageFromUrl(
 
   auto *configMgr = services->get<ConfigMgr2>();
   QPointer<ImageInsertDialog> dialog(new ImageInsertDialog(
-      tr("Insert Image From URL"), QString(), QString(), QString(), configMgr, false, this));
+      tr("Insert Image From URL"), QString(), QString(), QString(), configMgr, QString(), false,
+      this));
   const auto cleanup = qScopeGuard([dialog] { delete dialog.data(); });
   dialog->setRichTextMode();
   dialog->setInsertAsBase64(p_base64);
