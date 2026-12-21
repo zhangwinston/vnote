@@ -639,7 +639,8 @@ void SimpleMarkdownEditor::typeImage(const QMimeData *p_source) {
   };
 
   auto &config = m_services.get<ConfigMgr2>()->getEditorConfig();
-  ImageInsertDialog dialog(tr("Insert Image"), {}, {}, {}, m_services.get<ConfigMgr2>());
+  ImageInsertDialog dialog(tr("Insert Image"), {}, {}, {}, m_services.get<ConfigMgr2>(),
+                          QString());
   dialog.setFileOnly();
   connect(this, &QObject::destroyed, &dialog, &QDialog::reject);
   if (p_source) {

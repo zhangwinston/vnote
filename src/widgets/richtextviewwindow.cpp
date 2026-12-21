@@ -1004,7 +1004,7 @@ void RichTextViewWindow::handleTypeImage() {
   const QPointer<RichTextViewWindow> guard(this);
   auto *configMgr = getServices().get<ConfigMgr2>();
   QPointer<ImageInsertDialog> dialog(new ImageInsertDialog(
-      tr("Insert Image"), initialTitle, QString(), QString(), configMgr, true, this));
+      tr("Insert Image"), initialTitle, QString(), QString(), configMgr, QString(), true, this));
   const auto cleanup = qScopeGuard([dialog] { delete dialog.data(); });
   dialog->setRichTextMode();
   wireRichTextImageAcquisition(
@@ -1075,7 +1075,8 @@ bool RichTextViewWindow::insertImageFromPixels(
   const QPointer<RichTextViewWindow> guard(this);
   auto *configMgr = getServices().get<ConfigMgr2>();
   QPointer<ImageInsertDialog> dialog(new ImageInsertDialog(
-      tr("Insert Image From Clipboard"), QString(), QString(), QString(), configMgr, false, this));
+      tr("Insert Image From Clipboard"), QString(), QString(), QString(), configMgr, QString(),
+      false, this));
   const auto cleanup = qScopeGuard([dialog] { delete dialog.data(); });
   dialog->setRichTextMode();
   dialog->setImage(p_image);

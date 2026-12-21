@@ -886,7 +886,7 @@ void AsciiDocResourceController::State::imageDialog(const Target &p_target, cons
                                                     const QImage &p_pixels,
                                                     const QByteArray &p_encoded) {
   auto *picker = new ImageInsertDialog(tr("Insert Image"), {}, {}, {}, services.get<ConfigMgr2>(),
-                                       true, window);
+                                       QString(), true, window);
   picker->setAttribute(Qt::WA_DeleteOnClose);
   picker->setAsciiDocMode();
   dialog = picker;
