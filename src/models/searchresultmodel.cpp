@@ -6,6 +6,7 @@
 #include <QSet>
 
 #include <core/nodeidentifier.h>
+#include <utils/qtcompat.h>
 
 using namespace vnotex;
 
