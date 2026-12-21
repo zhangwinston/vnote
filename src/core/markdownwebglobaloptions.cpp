@@ -5,7 +5,6 @@
 
 #include "markdownwebglobaloptions.h"
 
-#include <QJsonDocument>
 #include <QJsonValue>
 
 #include <utils/utils.h>
@@ -20,13 +19,16 @@ QString MarkdownWebGlobalOptions::plantUmlService(const QString &p_override) {
 
 QString MarkdownWebGlobalOptions::toJavascriptObject() const {
   const auto service = m_webPlantUml ? plantUmlService(m_plantUmlWebService) : QString();
-  // QJsonValue::toJson() is Qt 6.9+; QJsonDocument wraps the same value into
-// identical compact JSON on every Qt version.
+  // QJsonValue::toJson() is Qt 6.9+. Qt 5 has no serializer for a bare value;
+  // a service URL needs only JSON string-literal quoting, byte-identical to
+  // what toJson() emits for that text.
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
   auto serviceJs = QString::fromUtf8(QJsonValue(service).toJson());
 #else
-  auto serviceJs =
-      QString::fromUtf8(QJsonDocument(QJsonValue(service)).toJson(QJsonDocument::Compact));
+  QString escaped = service;
+  escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+  escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+  auto serviceJs = QLatin1Char('"') + escaped + QLatin1Char('"');
 #endif
   serviceJs.replace(QLatin1Char('<'), QStringLiteral("\\u003c"));
   return WebUtils::translationScript() + QStringLiteral("window.vxOptions = {\n") +
