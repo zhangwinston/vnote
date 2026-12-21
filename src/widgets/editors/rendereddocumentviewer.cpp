@@ -10,7 +10,11 @@
 #include <QPointer>
 #include <QUrl>
 #include <QWebChannel>
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+#include <QWebEngineContextMenuData>
+#else
 #include <QWebEngineContextMenuRequest>
+#endif
 #include <QWebEngineProfile>
 #include <QWebEngineSettings>
 
@@ -33,6 +37,7 @@
 #include <gui/services/webviewjobs.h>
 #include <gui/utils/imageutils.h>
 #include <utils/clipboardutils.h>
+#include <utils/qtcompat.h>
 #include <utils/widgetutils.h>
 
 using namespace vnotex;
@@ -156,13 +161,14 @@ RenderedDocumentViewer *RenderedDocumentViewer::createAsciiDoc(
             if (guard)
               guard->failPage();
           });
-  connect(
+  // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
+  // self-disconnects on first delivery the same way on Qt 5.
+  vnotex::connectSingleShot(
       page, &QWebEnginePage::loadFinished, adapter,
       [adapter](bool p_ok) {
         if (!p_ok)
           adapter->failPage();
-      },
-      Qt::SingleShotConnection);
+      });
   connect(page, &QWebEnginePage::renderProcessTerminated, adapter,
           &RenderedDocumentAdapter::failPage);
   const auto retire = [viewer]() {
@@ -379,11 +385,21 @@ void RenderedDocumentViewer::activateNavigationTarget(quint64 p_snapshot, int p_
 }
 
 void RenderedDocumentViewer::contextMenuEvent(QContextMenuEvent *p_event) {
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+  QMenu *menu(page()->createStandardContextMenu());
+  // Qt 5 spelling of the QWebEngineContextMenuRequest probes below; the
+  // link-policy branch and the image handling later need the same flags.
+  const auto data = page()->contextMenuData();
+  const bool onLink = !data.linkUrl().isEmpty();
+  const bool onImage = data.mediaType() == QWebEngineContextMenuData::MediaTypeImage;
+#else
   QMenu *menu(createStandardContextMenu());
+
   const auto *request = lastContextMenuRequest();
   const bool onLink = request && !request->linkUrl().isEmpty();
   const bool onImage =
       request && request->mediaType() == QWebEngineContextMenuRequest::MediaTypeImage;
+#endif
   if (onLink) {
     // Detach shared page actions without changing their visibility for later menus.
     for (auto *action : menu->actions()) {
@@ -462,6 +478,10 @@ void RenderedDocumentViewer::contextMenuEvent(QContextMenuEvent *p_event) {
     p_event->accept();
     // Return from Chromium's context request so the asynchronous hit test can complete.
     menu->popup(p_event->globalPos());
+    // For Qt 6, the menu is set with WA_DeleteOnClose.
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+    delete menu;
+#endif
     return;
   }
 
@@ -496,7 +516,7 @@ void RenderedDocumentViewer::contextMenuEvent(QContextMenuEvent *p_event) {
     }
   }
 
-  hideUnusedActions();
+  hideUnusedActions(menu);
 
   p_event->accept();
 
@@ -513,7 +533,10 @@ void RenderedDocumentViewer::contextMenuEvent(QContextMenuEvent *p_event) {
     menu->popup(p_event->globalPos());
   }
 
-  // The menu is set with WA_DeleteOnClose.
+  // For Qt 6, the menu is set with WA_DeleteOnClose.
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+  delete menu;
+#endif
 }
 
 void RenderedDocumentViewer::crossCopySelection(int p_id, const QString &p_target) {
@@ -763,8 +786,25 @@ void RenderedDocumentViewer::removeHtmlFromImageData(QClipboard *p_clipboard,
   }
 }
 
-void RenderedDocumentViewer::hideUnusedActions() {
+void RenderedDocumentViewer::hideUnusedActions(QMenu *p_menu) {
+  Q_UNUSED(p_menu);
+
   QList<QAction *> unusedActions;
+
+  // QWebEnginePage uses different actions of Back/Forward/Reload before Qt 5.15.
+  // [Woboq](https://code.woboq.org/qt5/qtwebengine/src/webenginewidgets/api/qwebenginepage.cpp.html#1652)
+  // We tell these three actions by name.
+#if (QT_VERSION < QT_VERSION_CHECK(5, 15, 0))
+  const QStringList actionNames(
+      {QWebEnginePage::tr("&Back"), QWebEnginePage::tr("&Forward"), QWebEnginePage::tr("&Reload")});
+
+  const QList<QAction *> actions = p_menu->actions();
+  for (auto it : actions) {
+    if (actionNames.contains(it->text())) {
+      unusedActions.append(it);
+    }
+  }
+#endif
 
   QVector<QWebEnginePage::WebAction> pageActions = {QWebEnginePage::SavePage,
                                                     QWebEnginePage::ViewSource,
@@ -774,9 +814,12 @@ void RenderedDocumentViewer::hideUnusedActions() {
                                                     QWebEnginePage::OpenLinkInNewBackgroundTab,
                                                     QWebEnginePage::OpenLinkInNewTab,
                                                     QWebEnginePage::OpenLinkInNewWindow,
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 15, 0))
                                                     QWebEnginePage::Forward,
                                                     QWebEnginePage::Back,
-                                                    QWebEnginePage::Reload};
+                                                    QWebEnginePage::Reload
+#endif
+  };
 
   if (m_policy != Policy::Ordinary) {
     pageActions.append(QWebEnginePage::CopyImageUrlToClipboard);
@@ -871,8 +914,15 @@ void RenderedDocumentViewer::saveContent(
                           if (!self || !self->m_adapter->isDocumentReady() ||
                               self->m_adapter->documentGeneration() != generation ||
                               result.value(QStringLiteral("generation")).toString() != generation ||
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
                               result.value(QStringLiteral("text")).metaType().id() !=
                                   QMetaType::QString) {
+#else
+                              // QVariant::metaType() is Qt 6 only; userType()
+                              // returns the same meta type id on both majors.
+                              result.value(QStringLiteral("text")).userType() !=
+                                  QMetaType::QString) {
+#endif
                             p_callback(QString());
                             return;
                           }
