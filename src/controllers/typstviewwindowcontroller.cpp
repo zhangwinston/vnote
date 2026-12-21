@@ -23,6 +23,7 @@
 #include <utility>
 #include <utils/fileutils2.h>
 #include <utils/pathutils.h>
+#include <utils/qtcompat.h>
 #include <vtextedit/typstcompiler.h>
 #include <vtextedit/typstruntime.h>
 #include <vxcore/notebook_json_keys.h>
@@ -151,7 +152,7 @@ bool availableResourceFolder(const QString &p_folder) {
   auto current = QDir::cleanPath(p_folder);
   for (;;) {
     const QFileInfo info(current);
-    if (info.exists() || info.isSymLink() || info.isJunction()) {
+    if (info.exists() || info.isSymLink() || vnotex::fileInfoIsJunction(info)) {
       return info.isDir() && !resolvedFileSystemPath(current).isEmpty();
     }
     const auto parent = info.absolutePath();
@@ -180,7 +181,7 @@ bool containedImageFolder(const QString &p_root, const QString &p_folder) {
   const auto components = relative.split(QLatin1Char('/'), Qt::SkipEmptyParts);
   for (qsizetype idx = 0;; ++idx) {
     const QFileInfo info(current);
-    if (!info.exists() && !info.isSymLink() && !info.isJunction()) {
+    if (!info.exists() && !info.isSymLink() && !vnotex::fileInfoIsJunction(info)) {
       return idx > 0;
     }
     if (!info.isDir() || !pathInside(p_root, resolvedFileSystemPath(current), true)) {

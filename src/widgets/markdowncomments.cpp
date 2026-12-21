@@ -4,6 +4,8 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
+
+#include <utils/qtcompat.h>
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolBar>
@@ -443,7 +445,7 @@ bool MarkdownComments::eventFilter(QObject *p_object, QEvent *p_event) {
         }
       });
     } else if (!edit->textCursor().hasSelection()) {
-      const auto point = static_cast<QMouseEvent *>(p_event)->position().toPoint();
+      const auto point = vnotex::eventPosition(*static_cast<QMouseEvent *>(p_event));
       const int pos = edit->cursorForPosition(point).position() - m_bom;
       for (const auto &comment : m_session->getComments().m_comments) {
         if (attached(comment) && MarkdownRangeAnchor::start(comment.m_anchor) <= pos &&

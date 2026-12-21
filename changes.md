@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+* Restore Qt 5.15 compilation of upstream 4.20's new sources: gate the native Typst viewer stack (request struct, renderer queue, svg helpers, enqueue/retire machinery and protected authorization) out of the relocated RenderedDocumentAdapter and re-host the fork's Qt5 context-menu, save and navigation arms in RenderedDocumentViewer; shim Qt 6-only APIs across the AsciiDoc/RichText additions (single-shot connects, QFuture result release, QByteArrayView/QString sliced/isJunction/matchView/QEnterEvent/QDropEvent position) through the qtcompat helpers; and gate location-input search's Typst compiler includes
 * Restore compilation of the Qt 5.15 / Windows 7 variant by guarding Qt 6-only APIs (QRegularExpression::matchView, QFuture::takeResult, QProcess::startCommand, QDragMoveEvent::position, QVariant::metaType, QList::toList in vtextedit) and fixing const/iterator mismatches in ViewArea2, verified with a full rockylinux:8 Qt 5.15.3 build
 * Fix the Qt 5.15 AppImage packaging by guarding the Typst notices install and the linuxdeploy Typst/Qt6Pdf inputs and checks behind VTEXTEDIT_ENABLE_TYPST; previously the empty notices directory staged the filesystem root into the package and the deploy script fatally required Qt 6-only libraries
 * Restore Qt 5.15 / MSVC compilation of the ANSI highlighter's CIEDE2000 color distance by defining M_PI directly when the UCRT withheld it; `_USE_MATH_DEFINES` alone was ineffective because a Qt header included above already pulled in `<math.h>` without it

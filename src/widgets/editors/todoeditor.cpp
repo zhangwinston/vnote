@@ -15,7 +15,9 @@
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QEnterEvent>
+#endif
 #include <QFileDialog>
 #include <QFontInfo>
 #include <QInputDialog>

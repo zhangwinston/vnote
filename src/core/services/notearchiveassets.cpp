@@ -6,6 +6,7 @@
 #include <QFileInfo>
 
 #include <utils/pathutils.h>
+#include <utils/qtcompat.h>
 
 #include "commentservice.h"
 #include "notebookcoreservice.h"
@@ -16,7 +17,7 @@ namespace {
 QByteArray digest(const QString &p_path) {
   const QFileInfo info(p_path);
   QFile file(p_path);
-  if (info.isSymLink() || info.isJunction() || !info.isFile() || !file.open(QIODevice::ReadOnly))
+  if (info.isSymLink() || vnotex::fileInfoIsJunction(info) || !info.isFile() || !file.open(QIODevice::ReadOnly))
     return {};
   QCryptographicHash hash(QCryptographicHash::Sha256);
   if (!hash.addData(&file) || file.error() != QFile::NoError)
@@ -40,7 +41,7 @@ bool NoteArchiveAssets::safeFolder(const QString &p_base, const QString &p_folde
   auto current = p_base;
   for (const auto &part : QDir(p_base).relativeFilePath(p_folder).split(QLatin1Char('/'))) {
     const QFileInfo child(QDir(current), part);
-    if (part == QLatin1String(".") || !child.isDir() || child.isSymLink() || child.isJunction())
+    if (part == QLatin1String(".") || !child.isDir() || child.isSymLink() || vnotex::fileInfoIsJunction(child))
       return false;
     current = child.absoluteFilePath();
   }
@@ -58,7 +59,7 @@ bool NoteArchiveAssets::validSources(NotebookCoreService &p_notebooks) const {
         name.contains(QLatin1Char(':')) || name.contains(QChar::Null) ||
         name.compare(CommentService::storeFileName(), Qt::CaseInsensitive) == 0 ||
         name == QLatin1String(".gitkeep") || !file.isFile() || file.isSymLink() ||
-        file.isJunction() || !file.isReadable())
+        vnotex::fileInfoIsJunction(file) || !file.isReadable())
       return false;
   }
   return true;

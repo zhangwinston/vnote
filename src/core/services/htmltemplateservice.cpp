@@ -622,13 +622,13 @@ QString HtmlTemplateService::bundledViewerTemplate(BundledViewer p_viewer, const
       const auto bytes = readBundled(QStringLiteral("web/js/katex/fonts/") + match.captured(1));
       if (bytes.isEmpty())
         return {};
-      embedded += QStringView(source).sliced(offset, match.capturedStart() - offset).toUtf8();
+      embedded += source.mid(offset, match.capturedStart() - offset).toUtf8();
       embedded += "src:url(data:font/woff2;base64,";
       embedded += bytes.toBase64();
       embedded += ") format(\"woff2\")";
       offset = match.capturedEnd();
     }
-    embedded += QStringView(source).sliced(offset).toUtf8();
+    embedded += source.mid(offset).toUtf8();
     if (!offset || embedded.contains("url(fonts/"))
       return {};
     css.swap(embedded);

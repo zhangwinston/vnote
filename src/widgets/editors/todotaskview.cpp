@@ -2,7 +2,9 @@
 
 #include <QApplication>
 #include <QCursor>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QEnterEvent>
+#endif
 #include <QKeyEvent>
 #include <QLocale>
 #include <QMouseEvent>

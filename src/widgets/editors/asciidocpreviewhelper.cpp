@@ -28,6 +28,7 @@
 #include <core/services/bufferservice.h>
 #include <gui/services/webviewjobs.h>
 #include <gui/utils/imageutils.h>
+#include <utils/qtcompat.h>
 
 using namespace vnotex;
 
@@ -52,7 +53,7 @@ QString encodePlantUml(const QString &p_body) {
   // header and four-byte Adler-32 trailer.
   if (compressed.size() <= 10)
     return {};
-  const auto raw = QByteArrayView(compressed).sliced(6, compressed.size() - 10);
+  const auto raw = QByteArrayViewCompat(compressed).mid(6, compressed.size() - 10);
   static constexpr char alphabet[] =
       "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
   QString encoded;
@@ -77,7 +78,7 @@ void deliver(QObject *p_owner, const QFuture<Result> &p_future, Completion p_com
   QObject::connect(watcher, &QFutureWatcherBase::finished, watcher,
                    [watcher, complete = std::move(p_complete)] {
                      watcher->deleteLater();
-                     complete(watcher->future().takeResult());
+                     complete(vnotex::futureTakeResult(watcher->future()));
                    });
   watcher->setFuture(p_future);
 }
@@ -176,8 +177,8 @@ void AsciiDocPreviewHelper::configure(vte::AsciiDocEditorConfig &p_config) {
         (isPlantUml(language) && self->m_plantUmlEndpoint.isEmpty()))
       return nullptr;
     // p_source is the full block, while the parser offsets are document-relative UTF-16.
-    const auto body = p_source.sliced(p_block.m_bodyStart - p_block.m_start,
-                                      p_block.m_bodyEnd - p_block.m_bodyStart);
+    const auto body = p_source.mid(p_block.m_bodyStart - p_block.m_start,
+                                   p_block.m_bodyEnd - p_block.m_bodyStart);
     auto image = self->lookup({Request::Diagram, language, body});
     if (image.isNull())
       return nullptr;

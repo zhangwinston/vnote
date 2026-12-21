@@ -15,8 +15,10 @@
 
 #include <memory>
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 #include <vtextedit/typstcompiler.h>
 #include <vtextedit/typstruntime.h>
+#endif
 
 #include <core/error.h>
 #include <core/hookevents.h>
@@ -88,7 +90,7 @@ bool validateNoteDestinationSafe(const QString &p_rootFolder, const QString &p_n
   for (int i = 0; i < segments.size(); ++i) {
     currentPath = QDir(currentPath).filePath(segments.at(i));
     const QFileInfo fi(currentPath);
-    if (fi.isSymbolicLink() || fi.isJunction()) {
+    if (fi.isSymbolicLink() || vnotex::fileInfoIsJunction(fi)) {
       return false;
     }
 
@@ -118,7 +120,8 @@ bool isFolderEmptyOnDisk(const QString &p_absFolder, bool p_isBundled) {
     return false;
   }
   const QFileInfo dirInfo(p_absFolder);
-  if (!dirInfo.exists() || !dirInfo.isDir() || dirInfo.isSymbolicLink() || dirInfo.isJunction()) {
+  if (!dirInfo.exists() || !dirInfo.isDir() || dirInfo.isSymbolicLink() ||
+      vnotex::fileInfoIsJunction(dirInfo)) {
     return false;
   }
   const QDir dir(p_absFolder);
@@ -126,7 +129,7 @@ bool isFolderEmptyOnDisk(const QString &p_absFolder, bool p_isBundled) {
       dir.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
   for (const QFileInfo &entry : entries) {
     if (p_isBundled && entry.fileName() == QLatin1String("vx.json") && entry.isFile() &&
-        !entry.isSymbolicLink() && !entry.isJunction()) {
+        !entry.isSymbolicLink() && !vnotex::fileInfoIsJunction(entry)) {
       continue;
     }
     return false;
@@ -191,7 +194,8 @@ QString findFirstNonExistentFolderPrefix(NotebookCoreService *p_nbSvc, const QSt
     const QString absPath =
         p_rootFolder.isEmpty() ? QString() : QDir(p_rootFolder).filePath(prefix);
     const QFileInfo fi(absPath);
-    if (info.isEmpty() && (!fi.exists() && !fi.isSymbolicLink() && !fi.isJunction())) {
+    if (info.isEmpty() &&
+        (!fi.exists() && !fi.isSymbolicLink() && !vnotex::fileInfoIsJunction(fi))) {
       return prefix;
     }
   }

@@ -45,6 +45,7 @@
 #include <gui/utils/printutils.h>
 #include <gui/utils/widgetutils.h>
 #include <utils/clipboardutils.h>
+#include <utils/qtcompat.h>
 #include <vtextedit/vasciidoceditor.h>
 #include <vtextedit/vtextedit.h>
 
@@ -803,7 +804,7 @@ bool AsciiDocViewWindow::eventFilter(QObject *p_watched, QEvent *p_event) {
     auto *drop = static_cast<QDropEvent *>(p_event);
     if (isResourceMime(drop->mimeData())) {
       auto *edit = m_editor->getTextEdit();
-      edit->setTextCursor(edit->cursorForPosition(drop->position().toPoint()));
+      edit->setTextCursor(edit->cursorForPosition(vnotex::eventPosition(*drop)));
       if (m_resources->insertMimeData(m_editor, drop->mimeData())) {
         drop->setDropAction(Qt::CopyAction);
         drop->accept();
@@ -1709,9 +1710,11 @@ void AsciiDocViewWindow::printDocument(const QSharedPointer<QPrinter> &p_printer
     m_editor->getTextEdit()->print(p_printer.get());
   } else if (readerCurrent()) {
     // WebEngine retains a raw printer pointer until printFinished.
-    connect(
+    // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
+    // self-disconnects on first delivery the same way on Qt 5.
+    vnotex::connectSingleShot(
         m_viewer, &QWebEngineView::printFinished, m_viewer,
-        [printer = p_printer](bool) { Q_UNUSED(printer); }, Qt::SingleShotConnection);
+        [printer = p_printer](bool) { Q_UNUSED(printer); });
     m_viewer->print(p_printer.get());
   } else {
     m_pendingPrinter = p_printer;

@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <QTextCodec>
 #include <QTextDocument>
 #include <QUrl>
 #include <QVariant>
@@ -24,6 +25,17 @@
 using namespace vnotex;
 
 namespace {
+
+bool isValidUtf8(const QByteArray &p_bytes) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
+  return p_bytes.isValidUtf8();
+#else
+  // QByteArray::isValidUtf8() is Qt 6.1+; on Qt 5 round-trip through the UTF-8
+  // codec and compare, which rejects invalid and truncated sequences.
+  auto *codec = QTextCodec::codecForName("UTF-8");
+  return codec->fromUnicode(codec->toUnicode(p_bytes)) == p_bytes;
+#endif
+}
 
 bool isWhitespaceOnly(const QByteArray &p_data) {
   // Match m3's JSON/editor empty-document predicate: only space, tab, CR, and LF.
@@ -89,7 +101,7 @@ public:
     if (p_utf8.isEmpty()) {
       return VXCORE_OK;
     }
-    if (p_utf8.contains('\0') || !p_utf8.isValidUtf8()) {
+    if (p_utf8.contains('\0') || !isValidUtf8(p_utf8)) {
       return VXCORE_ERR_INVALID_STATE;
     }
     const auto document = vte::AsciiDocDocument::parse(QString::fromUtf8(p_utf8));
