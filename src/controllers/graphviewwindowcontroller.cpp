@@ -14,7 +14,6 @@
 #include <core/services/bufferservice.h>
 #include <core/services/hookmanager.h>
 #include <core/services/notebookcoreservice.h>
-#include <utils/qtcompat.h>
 
 using namespace vnotex;
 

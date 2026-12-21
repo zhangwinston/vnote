@@ -9,22 +9,12 @@
 #include <QFuture>
 #include <QMouseEvent>
 #include <QObject>
-#include <QPair>
 #include <QWheelEvent>
 #include <QtGlobal>
 
 #include <memory>
 #include <utility>
 
-// Qt 5 provides no qHash(QPair) overload; compose the two members' hashes the
-// way Qt 6's qHash(QPair) does. Declared in the global namespace beside QPair
-// so QHash's argument-dependent lookup finds it for QPair keys.
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-template <typename T1, typename T2>
-inline uint qHash(const QPair<T1, T2> &p_key, uint p_seed = 0) noexcept {
-  return ::qHash(p_key.first, ::qHash(p_key.second, p_seed));
-}
-#endif
 
 // The QFormLayout helper below needs QtWidgets headers. core_services includes
 // this file without linking Qt::Widgets, so gate the include (and the helper)
