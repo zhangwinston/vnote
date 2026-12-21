@@ -1926,13 +1926,10 @@ foreach(_view_window_test
     $<TARGET_PROPERTY:vnote,COMPILE_DEFINITIONS>
   )
 endforeach()
-# test_tagexplorer2 is broken UPSTREAM on macOS at this base: vnotex/vnote's
-# own CI-MacOS fails the same suite (many rows, e.g. reloads.count() 0 vs 1;
-# vnotex run 44707813210) while Linux stays green, matching our runs. Keep
-# building it; re-enable when the upstream fix lands here.
-if(APPLE)
-  set_tests_properties(test_tagexplorer2 PROPERTIES DISABLED TRUE)
-endif()
+# test_tagexplorer2 was re-enabled on all platforms after the 4.20.0 rebase:
+# the macOS park cited upstream run 44707813210, and upstream 4.20.0 runs the
+# suite green on macOS. Re-classify against upstream's current CI before any
+# future park.
 add_qt_test(test_markdownviewwindow_lazy
   SOURCES test_markdownviewwindow_lazy.cpp ${_markdown_window_test_sources}
   LINKS ${_markdown_window_links} Qt6::Pdf
@@ -1948,15 +1945,9 @@ target_compile_definitions(test_markdownviewwindow_lazy PRIVATE
 )
 add_dependencies(test_markdownviewwindow_lazy VX_EXTRA_RESOURCE)
 set_tests_properties(test_markdownviewwindow_lazy PROPERTIES TIMEOUT 600)
-# test_markdownviewwindow_lazy is broken UPSTREAM on Linux at this base:
-# vnotex/vnote's own CI-Linux at master fails the tableInsertionRoutes
-# toolbar-grid and popup-dialog rows (run 45295952339, initial pass and verbose
-# rerun) while Windows and macOS stay green. The rows are new upstream
-# (422e0d0a Insert Table popup fix, d16d0d2e autolink). Keep building the
-# suite; re-enable when upstream fixes it and the fix is rebased in.
-if(UNIX AND NOT APPLE)
-  set_tests_properties(test_markdownviewwindow_lazy PROPERTIES DISABLED TRUE)
-endif()
+# test_markdownviewwindow_lazy was re-enabled on Linux after the 4.20.0
+# rebase: the park cited upstream run 45295952339 failing tableInsertionRoutes,
+# and upstream 4.20.0 runs the suite green on Linux.
 # Fullscreen promotion and real-window focus require the native platform backend.
 set(_markdown_window_platform offscreen)
 set(_markdown_window_plugin Qt6::QOffscreenIntegrationPlugin)
@@ -2103,11 +2094,10 @@ if(WIN32)
   # exists to regress from.
   set_tests_properties(test_viewarea_tab_reuse PROPERTIES DISABLED TRUE)
 endif()
-# test_todoviewwindow is broken UPSTREAM on this base: vnotex/vnote's own
-# CI-Linux at master fails the same nativeLayoutsKeyboardAndTheme row
-# (selectedTitleReadable, run 44707813280) that fails here. Keep building the
-# suite; re-enable when upstream fixes it and the fix is rebased in.
-set_tests_properties(test_todoviewwindow PROPERTIES DISABLED TRUE)
+# test_todoviewwindow was re-enabled after the 4.20.0 rebase: the park cited
+# upstream run 44707813280 failing nativeLayoutsKeyboardAndTheme, and upstream
+# 4.20.0 runs the suite green on all three platforms. If it fails here again,
+# re-classify against upstream's current CI before parking it once more.
 set_property(TEST test_viewarea_tab_reuse PROPERTY ENVIRONMENT
   "QT_QPA_PLATFORM=${_tab_reuse_platform}"
   "QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:${_tab_reuse_plugin}>"
@@ -2156,13 +2146,9 @@ set_tests_properties(test_typstviewwindow_insertion test_typstviewwindow_cleanup
   RUN_SERIAL TRUE
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 )
-# test_typstviewwindow_cleanup is broken UPSTREAM on Windows at this base:
-# vnotex/vnote's own CI-Windows master runs 44674756474 and 44649674182 fail
-# the same suite while Linux and macOS stay green, matching our runs. Keep
-# building it; re-enable when the upstream fix lands here.
-if(WIN32)
-  set_tests_properties(test_typstviewwindow_cleanup PROPERTIES DISABLED TRUE)
-endif()
+# test_typstviewwindow_cleanup was re-enabled on Windows after the 4.20.0
+# rebase: the park cited upstream runs 44674756474/44649674182, and upstream
+# 4.20.0 runs the suite green on Windows.
 set_property(TEST test_typstviewwindow_insertion test_typstviewwindow_cleanup
   test_typstviewwindow_resources PROPERTY ENVIRONMENT
   "QT_QPA_PLATFORM=${_tab_reuse_platform}"

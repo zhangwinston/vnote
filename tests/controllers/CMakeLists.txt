@@ -584,15 +584,9 @@ if(WIN32)
   set_tests_properties(test_windows_download_vnote_util PROPERTIES
     TIMEOUT 120
   )
-  # Broken UPSTREAM at this base: vnotex/vnote's own CI-Windows master runs
-  # 44674756474 and 44649674182 fail this suite at the same assertion
-  # ("Explicit consent did not delete the completed update backup") after the
-  # full and delta real lifecycle scenarios themselves pass, while Linux and
-  # macOS stay green — matching our runs. The variant threading this suite
-  # gates ran green through the delta reconstruction and real lifecycle
-  # scenarios in run 44747860852 before the upstream failure point. Keep
-  # building; re-enable when the upstream fix lands here.
-  set_tests_properties(test_windows_script_update PROPERTIES DISABLED TRUE)
+  # test_windows_script_update was re-enabled after the 4.20.0 rebase: the
+  # park cited upstream runs 44674756474/44649674182 failing the update-backup
+  # consent assertion, and upstream 4.20.0 runs the suite green on Windows.
 endif()
 
 # DashboardController::previewStickerGeometry parity with setStickerGeometry.
