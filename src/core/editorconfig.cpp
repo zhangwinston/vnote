@@ -272,10 +272,13 @@ void EditorConfig::setConfiguredShortcuts(const QStringList &p_shortcuts) {
 
 const QStringList &EditorConfig::defaultShortcuts() {
   static const auto c_defaults = []() {
-    // QList's size constructor is Qt 6+; resize default-constructs the same
-    // empty slots on Qt 5.
+    // QList's size constructor and resize() are Qt 6+; append the same
+    // default-constructed empty slots portably.
     QStringList shortcuts;
-    shortcuts.resize(int(MaxShortcut));
+    shortcuts.reserve(int(MaxShortcut));
+    for (int i = 0; i < int(MaxShortcut); ++i) {
+      shortcuts.append(QString());
+    }
     shortcuts[Shortcut::Save] = QStringLiteral("Ctrl+S");
     shortcuts[Shortcut::EditRead] = QStringLiteral("Ctrl+T");
     shortcuts[Shortcut::Discard] = QStringLiteral("Ctrl+G, Q");
