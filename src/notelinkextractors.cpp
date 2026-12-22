@@ -140,7 +140,9 @@ public:
       if (!advance(span.m_start)) {
         return VXCORE_ERR_INVALID_STATE;
       }
-      auto &link = p_outLinks.emplaceBack();
+      // QVector::emplaceBack is Qt 6+.
+      p_outLinks.append(ExtractedNoteLink{});
+      auto &link = p_outLinks.last();
       link.m_url = span.m_target;
       link.m_sourceStart = static_cast<size_t>(byte);
       link.m_lineNumber = line;
@@ -260,7 +262,11 @@ class SealedRichTextDocument final : public QTextDocument {
 public:
   SealedRichTextDocument() {
     setUndoRedoEnabled(false);
+// The resource provider API is Qt 6.1+; the loadResource() override below is
+// the fail-closed gate on every Qt version.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
     setResourceProvider([](const QUrl &) -> QVariant { return {}; });
+#endif
   }
 
 protected:
