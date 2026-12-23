@@ -364,7 +364,7 @@ Expect at most two Gitee releases, the newest with `tag_name = vX.Y.Z`. If no ru
 appeared, re-drive it manually with `gh workflow run "Gitee Mirror" -f tag=vX.Y.Z`.
 
 The workflow does **not** upload binaries — Gitee's attachment endpoint runs at
-well under 50 KB/s from a GitHub-hosted runner. Download the 5 platform packages
+well under 50 KB/s from a GitHub-hosted runner. Download the 7 platform packages
 from the GitHub release and attach them to the Gitee release by hand:
 
 ```pwsh
