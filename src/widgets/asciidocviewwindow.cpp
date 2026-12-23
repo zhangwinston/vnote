@@ -1726,18 +1726,16 @@ void AsciiDocViewWindow::printDocument(const QSharedPointer<QPrinter> &p_printer
     // WebEngine retains a raw printer pointer until printFinished.
     // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
     // self-disconnects on first delivery the same way on Qt 5.
-// QWebEngineView::print()/printFinished are Qt 6.4+; Qt 5 drives the same
-// lifecycle through the page's own API.
+// QWebEngineView::print()/printFinished are Qt 6.4+; Qt 5.15's QtWebEngine
+// exposes no web-printing API at all, so the Win7 variant degrades to
+// printing the note source from the editor instead of the rendered view.
 #if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
     vnotex::connectSingleShot(
         m_viewer, &QWebEngineView::printFinished, m_viewer,
         [printer = p_printer](bool) { Q_UNUSED(printer); });
     m_viewer->print(p_printer.get());
 #else
-    vnotex::connectSingleShot(
-        m_viewer->page(), &QWebEnginePage::printFinished, m_viewer,
-        [printer = p_printer](bool) { Q_UNUSED(printer); });
-    m_viewer->page()->print(p_printer.get());
+    m_editor->getTextEdit()->print(p_printer.get());
 #endif
   } else {
     m_pendingPrinter = p_printer;
