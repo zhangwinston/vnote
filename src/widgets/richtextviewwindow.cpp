@@ -13,6 +13,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMimeDatabase>
+#include <QScopeGuard>
 #include <QPainter>
 #include <QPointer>
 #include <QPrinter>
