@@ -77,8 +77,22 @@ bool isResourceMime(const QMimeData *p_data) {
   return false;
 }
 
+// QLabel::pixmap() returns a value since Qt 6.7 and a pointer before; null
+// means "no pixmap" in both.
+QPixmap previewPixmap(const QLabel *p_label) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  return p_label->pixmap();
+#else
+  const QPixmap *p = p_label->pixmap();
+  return p ? *p : QPixmap();
+#endif
+}
+
 void copyPreview(const QLabel *p_label) {
-  const auto pixmap = p_label->pixmap();
+  const QPixmap pixmap = previewPixmap(p_label);
+  if (pixmap.isNull()) {
+    return;
+  }
   QImage image(pixmap.size(), QImage::Format_ARGB32);
   image.fill(p_label->autoFillBackground()
                  ? p_label->palette().color(QPalette::Window)
@@ -567,7 +581,7 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
   const auto hit =
       m_editor->previewAt(cursor.position(), keyboard ? QPoint(-1, -1) : p_event->pos());
   QPointer<QLabel> preview = qobject_cast<QLabel *>(hit.m_widget);
-  if (preview && preview->pixmap().isNull()) {
+  if (preview && previewPixmap(preview).isNull()) {
     preview.clear();
   }
   const bool imagePreview =
@@ -576,7 +590,7 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
   if (preview) {
     add(tr("Copy In-Place Preview"), [this, preview, start = hit.m_start] {
       if (preview && m_editor->previewAt(start).m_widget == preview &&
-          !preview->pixmap().isNull()) {
+          !previewPixmap(preview).isNull()) {
         copyPreview(preview);
       }
     });
@@ -620,7 +634,7 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
           }
           auto *dialog =
               new ImageSizeDialog(tr("Resize Image"), size.width, size.height,
-                                  preview ? preview->pixmap().size() : QSize(), m_editor);
+                                  preview ? previewPixmap(preview).size() : QSize(), m_editor);
           dialog->setAttribute(Qt::WA_DeleteOnClose);
           m_resizeDialog = dialog;
           connect(dialog, &QDialog::rejected, this, [this] { m_resizeDialog.clear(); });
@@ -1712,10 +1726,19 @@ void AsciiDocViewWindow::printDocument(const QSharedPointer<QPrinter> &p_printer
     // WebEngine retains a raw printer pointer until printFinished.
     // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
     // self-disconnects on first delivery the same way on Qt 5.
+// QWebEngineView::print()/printFinished are Qt 6.4+; Qt 5 drives the same
+// lifecycle through the page's own API.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
     vnotex::connectSingleShot(
         m_viewer, &QWebEngineView::printFinished, m_viewer,
         [printer = p_printer](bool) { Q_UNUSED(printer); });
     m_viewer->print(p_printer.get());
+#else
+    vnotex::connectSingleShot(
+        m_viewer->page(), &QWebEnginePage::printFinished, m_viewer,
+        [printer = p_printer](bool) { Q_UNUSED(printer); });
+    m_viewer->page()->print(p_printer.get());
+#endif
   } else {
     m_pendingPrinter = p_printer;
     requestRender();
