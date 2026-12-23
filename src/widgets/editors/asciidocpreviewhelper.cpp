@@ -58,10 +58,12 @@ QString encodePlantUml(const QString &p_body) {
       "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
   QString encoded;
   encoded.reserve((raw.size() + 2) / 3 * 4);
-  for (qsizetype i = 0; i < raw.size(); i += 3) {
+  // int loop index: Qt 5.15's QByteArray has ambiguous operator[] overloads
+  // for qsizetype, and preview payloads are far below the int range.
+  for (int i = 0; i < int(raw.size()); i += 3) {
     const unsigned a = uchar(raw[i]);
-    const unsigned b = i + 1 < raw.size() ? uchar(raw[i + 1]) : 0;
-    const unsigned c = i + 2 < raw.size() ? uchar(raw[i + 2]) : 0;
+    const unsigned b = i + 1 < int(raw.size()) ? uchar(raw[i + 1]) : 0;
+    const unsigned c = i + 2 < int(raw.size()) ? uchar(raw[i + 2]) : 0;
     encoded += QLatin1Char(alphabet[a >> 2]);
     encoded += QLatin1Char(alphabet[((a & 3) << 4) | (b >> 4)]);
     encoded += QLatin1Char(alphabet[((b & 15) << 2) | (c >> 6)]);
