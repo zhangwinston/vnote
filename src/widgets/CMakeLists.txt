@@ -139,6 +139,7 @@ target_sources(vnote PRIVATE
     notificationtoast.cpp notificationtoast.h
     outlinepopup.cpp outlinepopup.h
     commentpanel.cpp commentpanel.h
+    pdfannotationtoolbar.cpp pdfannotationtoolbar.h
     commentprovider.cpp commentprovider.h
     outlineprovider.cpp outlineprovider.h
     outlineviewer.cpp outlineviewer.h
@@ -190,7 +191,6 @@ if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
     target_sources(vnote PRIVATE
         editors/pdfviewer.cpp editors/pdfviewer.h
         editors/pdfvieweradapter.cpp editors/pdfvieweradapter.h
-        pdfannotationtoolbar.cpp pdfannotationtoolbar.h
         pdftooloptionsrouter.cpp pdftooloptionsrouter.h
         pdfviewertoolbar.cpp pdfviewertoolbar.h
         pdfviewwindow2.cpp pdfviewwindow2.h
