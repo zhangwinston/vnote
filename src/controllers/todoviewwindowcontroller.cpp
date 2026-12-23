@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QScopeGuard>
 #include <QTextCursor>
+#include <QTextDocument>
 #include <QTextDocumentFragment>
 #include <QUrl>
 #include <QUuid>
@@ -280,7 +281,15 @@ QString plainExportText(const QString &p_markdown) {
   }
   constexpr QTextDocument::MarkdownFeatures features{QTextDocument::MarkdownDialectGitHub,
                                                      QTextDocument::MarkdownNoHTML};
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   auto text = QTextDocumentFragment::fromMarkdown(p_markdown, features).toPlainText();
+#else
+  // QTextDocumentFragment::fromMarkdown is Qt 6; the document-level markdown
+  // import is the same decoder on Qt 5.
+  QTextDocument mdDoc;
+  mdDoc.setMarkdown(p_markdown, features);
+  auto text = mdDoc.toPlainText();
+#endif
   text.replace(QChar::LineSeparator, QLatin1Char('\n'));
   text.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
   text.remove(QChar::ObjectReplacementCharacter);

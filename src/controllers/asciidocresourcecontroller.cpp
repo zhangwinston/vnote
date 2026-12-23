@@ -475,9 +475,14 @@ struct AsciiDocResourceController::State {
           cancelled.append(std::move(request.callback));
         }
       }
-      queue.removeIf([p_includingImports](const Request &p_request) {
-        return p_includingImports || !p_request.picked;
-      });
+      // QList::removeIf is Qt 6.1+; the erase-iterate loop is identical.
+      for (auto it = queue.begin(); it != queue.end();) {
+        if (p_includingImports || !it->picked) {
+          it = queue.erase(it);
+        } else {
+          ++it;
+        }
+      }
       if (retireHead) {
         ++generation(web);
         if (web) {
