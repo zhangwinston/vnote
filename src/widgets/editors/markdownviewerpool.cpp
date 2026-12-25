@@ -1,9 +1,12 @@
 #include "markdownviewerpool.h"
 
 #include <QRegularExpression>
-#include <QWebEngineLoadingInfo>
 #include <QWebEnginePage>
 #include <QWebEngineSettings>
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QWebEngineLoadingInfo>
+#endif
 
 #include "../markdownviewwindow2.h"
 #include "../viewwindow2.h"
@@ -192,12 +195,23 @@ void MarkdownViewerPool::warmUpNow() {
   auto *rawViewer = viewer.get();
   connect(rawViewer->page(), &QWebEnginePage::renderProcessTerminated, this,
           [this, rawViewer]() { retireSpareDeferred(rawViewer); });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   connect(rawViewer->page(), &QWebEnginePage::loadingChanged, this,
           [this, rawViewer](const QWebEngineLoadingInfo &p_info) {
             if (p_info.status() == QWebEngineLoadingInfo::LoadFailedStatus) {
               retireSpareDeferred(rawViewer);
             }
           });
+#else
+  // Qt 5.15 has no loadingChanged; loadFinished(false) is the same failure
+  // event, so the spare retires on load errors identically.
+  connect(rawViewer->page(), &QWebEnginePage::loadFinished, this,
+          [this, rawViewer](bool p_ok) {
+            if (!p_ok) {
+              retireSpareDeferred(rawViewer);
+            }
+          });
+#endif
 
   // Realize the off-screen surface so Chromium initializes the renderer process and
   // loads the template shell before any tab requests it.

@@ -1092,7 +1092,9 @@ const TodoItem *TodoDocument::findItemByAnchor(const QString &p_anchor,
   if (p_anchor.isEmpty()) {
     return nullptr;
   }
-  static constexpr QLatin1StringView c_sourcePrefix{"source:"};
+  // QLatin1StringView is Qt 6.4+; QLatin1String on Qt 5. Also not constexpr:
+  // MSVC rejects the strlen-based constructor in a constant expression.
+  static const QLatin1String c_sourcePrefix{"source:"};
   if (p_anchor.startsWith(c_sourcePrefix)) {
     const int secondColon = int(p_anchor.indexOf(QLatin1Char(':'), c_sourcePrefix.size()));
     if (secondColon > c_sourcePrefix.size()) {

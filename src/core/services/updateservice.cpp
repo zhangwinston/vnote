@@ -121,6 +121,7 @@ QString giteeReleaseNotes(const QByteArray &p_page, const QString &p_version) {
   auto releases = release.globalMatch(page);
   while (releases.hasNext()) {
     const auto item = releases.next();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     const auto itemTag = tag.matchView(item.capturedView());
     if (itemTag.capturedView(2) != targetTag) {
       continue;
@@ -128,6 +129,17 @@ QString giteeReleaseNotes(const QByteArray &p_page, const QString &p_version) {
     const qsizetype end = releases.hasNext() ? releases.peekNext().capturedStart() : page.size();
     const auto notes =
         textarea.matchView(QStringView(page).sliced(item.capturedEnd(), end - item.capturedEnd()));
+#else
+    // QRegularExpressionMatch::matchView/capturedView and QStringView::sliced are
+    // Qt 6; on Qt 5 fall back to implicit QString conversions of the same spans.
+    const auto itemTag = tag.match(item.captured());
+    if (itemTag.captured(2) != targetTag) {
+      continue;
+    }
+    const qsizetype end = releases.hasNext() ? releases.peekNext().capturedStart() : page.size();
+    const auto notes = textarea.match(
+        QStringView(page).mid(item.capturedEnd(), end - item.capturedEnd()).toString());
+#endif
     if (!notes.hasMatch()) {
       return {};
     }
@@ -227,8 +239,9 @@ QNetworkRequest buildRequest(const QUrl &p_url, const QString &p_version) {
   request.setHeader(QNetworkRequest::UserAgentHeader,
                     QStringLiteral("VNote/%1 (update check)").arg(p_version));
   // Redirects are followed MANUALLY so every hop can be checked against the
-  // allowlist and against an HTTPS->HTTP downgrade. Override Qt 6's default
-  // redirect following explicitly on EVERY request.
+  // allowlist and against an HTTPS->HTTP downgrade. Qt 5 and Qt 6 differ in
+  // their DEFAULT policy (Qt 6 follows redirects out of the box), so the policy
+  // is set explicitly on EVERY request rather than relied upon.
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                        QNetworkRequest::ManualRedirectPolicy);
   request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
@@ -336,7 +349,12 @@ bool UpdateService::findLatestRelease(QNetworkAccessManager &p_nam, UpdateInfo *
     const QString nextPath = next.path(QUrl::FullyEncoded);
     if (nextPath.startsWith(tagPrefix)) {
       const QString version = nextPath.mid(tagPrefix.size());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       qsizetype suffix = 0;
+#else
+      // Qt 5's overload takes int *.
+      int suffix = 0;
+#endif
       const QVersionNumber latest = QVersionNumber::fromString(version, &suffix);
       if (latest.segmentCount() != 3 || suffix != version.size()) {
         *p_error = tr("The latest release could not be identified.");

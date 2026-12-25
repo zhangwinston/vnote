@@ -20,7 +20,13 @@ struct MindMapShortcut {
       const auto sequence = QKeySequence::fromString(value.toString(), QKeySequence::PortableText);
       bool valid = !sequence.isEmpty();
       for (int i = 0; valid && i < sequence.count(); ++i) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         valid = sequence[i].key() != Qt::Key_unknown;
+#else
+        // Qt 5's QKeySequence::operator[] returns a bare QKeyCombination int
+        // with no .key() accessor; mask off the modifier bits to recover the key.
+        valid = (sequence[i] & ~Qt::KeyboardModifierMask) != Qt::Key_unknown;
+#endif
       }
       if (valid) {
         result.append(sequence);
