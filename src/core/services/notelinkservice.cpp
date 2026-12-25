@@ -447,7 +447,11 @@ bool NoteLinkService::updateDraft(const Buffer2 &p_buffer, const QString &p_text
   if (p_history && state->hasHistory) {
     if (p_history->editSerial != state->history.editSerial) {
       auto future = state->versions.upperBound(state->history.undoSteps);
-      state->versions.erase(future, state->versions.end());
+      // QMap::erase(first, last) is Qt 6 only; Qt 5 has the single-iterator
+      // form, so pop one entry at a time until the tail is gone.
+      while (future != state->versions.end()) {
+        future = state->versions.erase(future);
+      }
     } else if (p_history->undoSteps != state->history.undoSteps) {
       auto previous = state->versions.upperBound(p_history->undoSteps);
       if (previous != state->versions.begin()) {

@@ -14,7 +14,9 @@
 #include <widgets/richtextviewwindow.h>
 #include <widgets/textviewwindow2.h>
 #include <widgets/todoviewwindow.h>
+#ifdef VTEXTEDIT_ENABLE_TYPST
 #include <widgets/typstviewwindow.h>
+#endif
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
 #include <widgets/pdfviewwindow2.h>
@@ -60,11 +62,7 @@ void ViewWindowFactory::registerBuiltInCreators() {
                      ViewWindowMode p_mode) -> ViewWindow2 * {
                     return new MomoViewWindow(p_services, p_buffer, p_parent, p_mode);
                   });
-  registerCreator("Typst",
-                  [](ServiceLocator &p_services, const Buffer2 &p_buffer, QWidget *p_parent,
-                     ViewWindowMode p_mode) -> ViewWindow2 * {
-                    return new TypstViewWindow(p_services, p_buffer, p_parent, p_mode);
-                  });
+#ifdef VTEXTEDIT_ENABLE_TYPST
   registerCreator("Image",
                   [](ServiceLocator &p_services, const Buffer2 &p_buffer, QWidget *p_parent,
                      ViewWindowMode) -> ViewWindow2 * {

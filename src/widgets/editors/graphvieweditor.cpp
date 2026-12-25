@@ -21,6 +21,7 @@
 #include <core/servicelocator.h>
 #include <functional>
 #include <gui/services/themeservice.h>
+#include <utils/qtcompat.h>
 
 using namespace vnotex;
 
@@ -48,7 +49,11 @@ public:
 
   QSize minimumSizeHint() const override {
     QStyleOptionViewItem option;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     initViewItemOption(&option);
+#else
+    option = viewOptions();
+#endif
     option.features = QStyleOptionViewItem::HasDisplay;
     option.text = QStringLiteral(" ");
     const int rowHeight =
@@ -61,7 +66,11 @@ public:
 
   int heightForWidth(int p_width) const override {
     QStyleOptionViewItem option;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     initViewItemOption(&option);
+#else
+    option = viewOptions();
+#endif
     const int scrollbar =
         count() > 3 ? style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) : 0;
     option.rect = QRect(0, 0, qMax(1, p_width - 2 * frameWidth() - scrollbar), 1);
@@ -69,7 +78,11 @@ public:
     int height = 2 * frameWidth();
     for (int row = 0; row < qMin(count(), 3); ++row) {
       const auto index = model()->index(row, 0);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       height += itemDelegateForIndex(index)->sizeHint(option, index).height();
+#else
+      height += itemDelegate()->sizeHint(option, index).height();
+#endif
       if (height >= maximumHeight())
         break;
     }
