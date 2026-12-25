@@ -10,6 +10,8 @@
 #include <optional>
 #include <utility>
 
+#include <utils/qtcompat.h>
+
 namespace vnotex {
 
 using DocumentRenderCancellation = std::shared_ptr<std::atomic_bool>;
@@ -48,21 +50,22 @@ public:
 
     // The watcher must outlive a destroyed owner to dispose of the result (which
     // can hold a protected lease). Never wait for a non-interruptible native parse.
-    using Result = decltype(future.takeResult());
+    // QFuture::takeResult and Qt::SingleShotConnection are Qt 6 only; the qtcompat
+    // helpers provide the same single-delivery + non-blocking result semantics on Qt 5.
+    using Result = decltype(vnotex::futureTakeResult(future));
     auto *watcher = new QFutureWatcher<Result>();
-    QObject::connect(
+    vnotex::connectSingleShot(
         watcher, &QFutureWatcher<Result>::finished, watcher,
         [this, watcher, guard = QPointer<QObject>(p_owner), token = m_token,
          complete = std::move(p_complete)]() {
-          auto output = watcher->future().takeResult();
+          auto output = vnotex::futureTakeResult(watcher->future());
           watcher->deleteLater();
           if (guard) {
             // Delivery may re-enter, start a new job, or destroy the owner.
             m_active.reset();
             complete(token, std::move(output));
           }
-        },
-        Qt::SingleShotConnection);
+        });
     watcher->setFuture(future);
   }
 

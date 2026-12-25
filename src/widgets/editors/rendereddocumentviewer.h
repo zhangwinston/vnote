@@ -86,7 +86,7 @@ private:
   void removeHtmlFromImageData(QClipboard *p_clipboard, const QMimeData *p_mimeData);
   void crossCopySelection(int p_id, const QString &p_target);
 
-  void hideUnusedActions();
+  void hideUnusedActions(QMenu *p_menu);
   void handleClipboardChanged(QClipboard::Mode p_mode);
 
   void handleWebKeyPress(int p_key, bool p_ctrl, bool p_shift, bool p_meta);

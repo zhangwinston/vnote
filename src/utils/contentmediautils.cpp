@@ -22,6 +22,7 @@
 #include <utils/imagedestinationrewriter.h>
 #include <utils/markdownlinkrewriter.h>
 #include <utils/pathutils.h>
+#include <utils/qtcompat.h>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -31,7 +32,7 @@ using namespace vnotex;
 
 namespace {
 bool pathEntryExists(const QFileInfo &p_info) {
-  return p_info.exists() || p_info.isSymLink() || p_info.isJunction();
+  return p_info.exists() || p_info.isSymLink() || vnotex::fileInfoIsJunction(p_info);
 }
 
 bool pathInside(const QString &p_root, const QString &p_path) {

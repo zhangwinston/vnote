@@ -3,7 +3,7 @@
 This directory holds the GitHub Actions workflows. **This document also governs
 [`src/Packaging.cmake`](../src/Packaging.cmake)**, which lives outside this directory and
 therefore will not auto-load this file — open it explicitly when touching packaging, the
-Windows Qt 6 packages, or updater artifacts.
+Windows 7 / Qt 5 variant, or bundled OpenSSL.
 
 See also: [../AGENTS.md](../AGENTS.md) (repo-wide rules, submodule push discipline) and
 [../src/AGENTS.md](../src/AGENTS.md) (architecture, source-wide Qt patterns).
@@ -25,8 +25,9 @@ native-editor histories are independent: `ctest --rerun-failed` without its own
 failure history can rerun a passing suite after an unrelated failure.
 
 Linux, Windows and macOS allow 360 minutes for cold builds, full native test suites,
-package gates and artifact publication. Keep the individual CTest deadlines; the job
-budget is not a test timeout.
+package gates and artifact publication; on ci-win a timeout cancel also skips the
+sccache cache save, so avoid budget-trimming experiments there. Keep the individual
+CTest deadlines; the job budget is not a test timeout.
 macOS creates and unlocks its disposable test keychain only after test compilation,
 right before running CTest. Cold builds must not consume the vault's unlock lease;
 restore the original keychain before final packaging and signing.
@@ -313,6 +314,12 @@ VNote requires the pinned Rust 1.99.0/Typst 0.15.1 shared library and Qt PDF. Em
 even without relinking VNote. Both `pack` and direct `deploy` depend on this target and
 `prepare_typst_notices`, retaining the existing cmark/lrelease prerequisites.
 
+> Qt 5.15 / Windows 7 exception: `libs/CMakeLists.txt` forces `VTEXTEDIT_ENABLE_TYPST=OFF`
+> on Qt 5, so the Typst sources, `vnote_typst_runtime`, `prepare_typst_notices` and their
+> packaging dependencies do not exist in that variant. The ci-win Qt 5 leg installs no Rust
+> toolchain, and `.typst` / `.pdf` files open through the system default application. The
+> pdf.js asset tree is also filtered out of that variant's `vnote_extra.rcc`.
+
 Provision `cargo +1.99.0 install cargo-about --locked --version 0.9.2 --features cli` and
 fetch the backend's complete locked dependency graph before offline deployment. The `cli`
 feature is required: installing this release without it produces no executable. Keep
@@ -452,6 +459,80 @@ UCRT/API-set/Windows inbox ICU DLLs recursively; the Typst gate requires a nonem
 Keep `qtpdf` in the CI SDK for the required runtime and its attribution.
 ---
 
+## Linux EL8 variant (Qt 5.15, rockylinux:8 container)
+
+`ci-linux-qt5.yml` builds the Qt 5.15 AppImage **inside a `rockylinux:8`
+container**, not on an ubuntu runner: ubuntu-built binaries link glibc 2.35+
+and cannot run on the EL8 (glibc 2.28) workstation this variant exists for.
+Toolchain is the distro Qt 5.15.3 (AppStream) + qtwebengine 5.15.8 (EPEL8 only
+— `epel-release` is therefore mandatory) + gcc-toolset-12 (vxcore's
+`std::filesystem` needs gcc ≥ 9; EL8's default gcc 8.5 would require
+`-lstdc++fs`, which the tree never links). Notes:
+
+- `pack` requires the **Unix Makefiles** generator: the CPack external script
+  runs `<make> DESTDIR=... install`, which ninja cannot parse.
+- `src/Packaging.cmake` appends the `/usr/local/lib64` OpenSSL 3 `-l` args to
+  linuxdeploy only when those files exist (ubuntu Qt6 job), and the GTK3
+  platform theme only when `VNOTE_DEPLOY_GTK3_THEME=ON` (default ON): EL8's
+  Qt ships `libqgtk3.so` but no GTK3, and linuxdeploy aborts on the
+  unresolvable dependency.
+- No libstdc++/OpenSSL bundling: gcc-toolset-12 binaries run against the base
+  EL8 libstdc++ (newer C++ symbols are statically prelinked via
+  `libstdc++_nonshared`), and Qt5 dlopens the system `libssl.so.1.1` /
+  `libcrypto.so.1.1` at runtime — bundling the container's 1.1.1k would shadow
+  the target's patched copy. Consequence: the AppImage is EL8-targeted (newer
+  distros drop OpenSSL 1.1 and lose TLS).
+- The repack mirrors the Qt6 job's `libfontconfig` removal (issue #2712) but
+  deliberately keeps bundled NSS: the target runs the same EL8 stack.
+- `VNOTE_BUILD_TESTS` must stay OFF here: `tests/CMakeLists.txt` hard-requires
+  Qt6. Same constraint as the Qt5 Windows job.
+
+## Windows 7 variant (Qt 5.15) and OpenSSL
+
+The `win64-windows7` package is built against Qt 5.15.2, which has **no Schannel TLS backend**
+on Windows — unlike Qt 6, which falls back to Schannel and therefore ships no OpenSSL at all.
+Git sync does not depend on Qt's OpenSSL: Qt5 CI selects libgit2's Schannel backend, while
+Qt6 and default Windows builds use WinHTTP. On Qt 5, missing or unloadable OpenSSL breaks
+exactly two things: the update check
+(`src/core/services/updateservice.cpp`) and image hosting (`src/imagehost/`).
+
+- CI **builds OpenSSL 1.1.1w from source** in the Qt5 job (`.github/workflows/ci-win.yml`),
+  cached under `${{runner.workspace}}/openssl-1.1.1w-win64` with a version-pinned key. This
+  replaced prebuilt 1.1.1j DLLs that imported `MSVCR100.dll` (the VC++ 2010 runtime, absent
+  from the package and from a clean Windows box), which is why 4.4.2's win7 build had no TLS.
+  Qt's own `tools_openssl_x64` is **delisted** from `download.qt.io`, and the pinned Qt 5.15.2
+  dlopens the literal names `libssl-1_1-x64` / `libcrypto-1_1-x64`, so OpenSSL 3 is not a
+  drop-in substitute for it.
+- **OpenSSL 1.1.1 is EOL; 1.1.1w (Sep 2023) is the final release.** The variant will accrue
+  unpatched CVEs. That is inherent to shipping Qt 5.15.2 and is only fixable by retiring the
+  Qt 5 variant.
+- Three gates, none of which replaces the others:
+  1. `dumpbin /dependents` on both DLLs, parsed into trimmed basenames, rejecting any
+     `MSVCR*`/`MSVCP*` and anything outside an explicit system + modern-runtime allowlist.
+     This checks COMPOSITION, not content: it cannot detect a substituted DLL with the same
+     import table. Content is pinned only by the tarball SHA-256, which is verified in the
+     build step and therefore skipped on a cache hit.
+  2. A post-extraction check that every non-system dependency actually ships at the package root.
+  3. `tools/tlsprobe` — run **from inside the packaged directory** so it reproduces
+     `vnote.exe`'s real DLL load context — asserting `QSslSocket::supportsSsl()`. It has no
+     `install()` rule and must never enter the package.
+- `src/Packaging.cmake` turns the previously `OPTIONAL` (and therefore silently no-op) OpenSSL
+  install into a `FATAL_ERROR` when the exact pair is missing on Qt 5 / Windows / x64. This
+  runs at **configure** time, so a contributor building Qt 5 locally without OpenSSL opts out
+  with `-DVNOTE_REQUIRE_BUNDLED_OPENSSL=OFF` (default **ON**, so CI is safe by default and a
+  workflow edit cannot silently drop the gate).
+- The same guard asserts that `InstallRequiredSystemLibraries` actually resolved the UCRT
+  redist. Windows 7 has no in-box UCRT, and the module's failure warnings are deliberately
+  suppressed, so without this the omission would only surface at the last CI gate.
+- **`LICENSE.OpenSSL` must remain in the package.** OpenSSL 1.1.1's dual OpenSSL/SSLeay license
+  requires reproducing the notice with binary redistribution; 4.4.2 shipped the DLLs with no
+  notice at all. It is installed non-`OPTIONAL` from `-DOPENSSL_LICENSE_FILE=`, keyed off
+  **whether any OpenSSL DLL is being installed** rather than off the `-x64` names — the install
+  globs are gated by neither Qt major nor word size, so keying it to the names would let a
+  32-bit Qt 5 build (or a Qt 6 build pointed at an OpenSSL dir) ship binaries with no notice.
+
+---
+
 ## Update artifacts
 
 Ordinary startup/manual checks remain metadata-only and read-only for the installation;
@@ -464,13 +545,13 @@ cross-source fallback. See
 [../docs/update-signing.md](../docs/update-signing.md) and root
 [AGENTS.md § Update Check](../AGENTS.md#update-check).
 
-On the existing `[Release]` master-push condition, `win64` must publish a ZIP,
-`.manifest.json` and `.manifest.json.minisig`. Retain optional delta publication
-for the external updater. Preserve the stable-channel and
-artifact-list gates. Missing `MINISIGN_SECRET_KEY` must fail release signing, and
-secret files stay outside the workspace. Missing required Gitee assets fail closed;
-an absent eligible delta may select the same signed full package as documented above.
-Never switch the user's source to GitHub.
+On the existing `[Release]` master-push condition, **both** `win64` (Qt6) and
+`win64-windows7` (Qt5) must publish a ZIP, `.manifest.json` and `.manifest.json.minisig`.
+Use `SkipDelta=$true` for Qt5; retain Qt6 delta publication for the external updater. Apply
+the stable-channel and artifact-list gates to both variants. Missing `MINISIGN_SECRET_KEY`
+must fail release signing, and secret files stay outside the workspace. Missing required
+Gitee assets fail closed; an absent eligible delta may select the same signed full package
+as documented above. Never switch the user's source to GitHub.
 
 `prepare_win_updater` must run `package/prepare-win-updater.cmake` with
 `UPDATER_OUTPUT_DIR=<build>/src/win-updater` as a **deploy-only prerequisite**: no network on
@@ -480,11 +561,10 @@ Signing uses this prepared verifier, not a second unpinned download.
 
 Install `update-vnote.ps1`, `minisign.exe` and `LICENSE.minisign` under `updater/`, all
 non-optional; retain the existing libsodium notices. Keep the root executable allowlist at
-`vnote.exe` and `QtWebEngineProcess.exe`. Require `vtextedit_typst.dll` separately.
-The extracted-package gate must
-assert all three helper files and run the **packaged** `updater/minisign.exe -v`,
-prepending that package root to the subprocess PATH for its runtime DLLs. Retain
-all Qt 6 package-composition checks; verifier presence alone is not runtime proof.
+`vnote.exe` and `QtWebEngineProcess.exe`. For both variants, the extracted-package gate must
+assert all three helper files and run the **packaged** `updater/minisign.exe -v`, prepending
+that package root to the subprocess PATH so Qt5's bundled UCRT is available. Preserve the
+Qt5 TLS probe and all existing composition checks; verifier presence alone is not runtime proof.
 
 ## Linux test runtime
 

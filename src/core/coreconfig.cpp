@@ -255,7 +255,13 @@ void CoreConfig::setConfiguredShortcuts(const QStringList &p_shortcuts) {
 
 const QStringList &CoreConfig::defaultShortcuts() {
   static const auto c_defaults = []() {
-    QStringList shortcuts(MaxShortcut);
+    // QList's size constructor and resize() are Qt 6+; append the same
+    // default-constructed empty slots portably.
+    QStringList shortcuts;
+    shortcuts.reserve(int(MaxShortcut));
+    for (int i = 0; i < int(MaxShortcut); ++i) {
+      shortcuts.append(QString());
+    }
     shortcuts[Shortcut::FullScreen] = QStringLiteral("F11");
     shortcuts[Shortcut::StayOnTop] = QStringLiteral("F10");
     shortcuts[Shortcut::ExpandContentArea] = QStringLiteral("Ctrl+G, E");

@@ -49,9 +49,9 @@ void quote(QJsonObject &p_anchor, QStringView p_source) {
       p_anchor.insert(p_key, p_text.toString());
     }
   };
-  store(QStringLiteral("text"), p_source.sliced(start, end - start));
-  store(QStringLiteral("prefix"), p_source.sliced(left, start - left));
-  store(QStringLiteral("suffix"), p_source.sliced(end, right - end));
+  store(QStringLiteral("text"), p_source.mid(start, end - start));
+  store(QStringLiteral("prefix"), p_source.mid(left, start - left));
+  store(QStringLiteral("suffix"), p_source.mid(end, right - end));
 }
 
 // Match only whole, exact quotes. A repeated quote needs a unique context
@@ -97,7 +97,7 @@ void reconcile(QJsonObject &p_anchor, QStringView p_source, bool p_sameSource) {
   int start = Range::start(p_anchor);
   const int end = Range::end(p_anchor);
   const auto text = Range::text(p_anchor);
-  if (!p_sameSource || end > p_source.size() || p_source.sliced(start, end - start) != text) {
+  if (!p_sameSource || end > p_source.size() || p_source.mid(start, end - start) != text) {
     start = locate(p_anchor, p_source);
   }
   if (start < 0) {
@@ -264,7 +264,7 @@ bool MarkdownCommentAnchorTracker::update(const QString &p_inserted, int p_posit
                                           int p_undoSteps, int p_redoSteps, bool p_newCommand) {
   const int added = static_cast<int>(p_inserted.size());
   if (p_position < 0 || p_removed < 0 || p_removed > m_source.size() - p_position ||
-      (added == p_removed && QStringView(m_source).sliced(p_position, p_removed) == p_inserted)) {
+      (added == p_removed && m_source.mid(p_position, p_removed) == p_inserted)) {
     return false;
   }
   Edit edit;

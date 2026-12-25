@@ -357,7 +357,14 @@ void HtmlTemplateService::updateMarkdownViewerTemplate(const MarkdownEditorConfi
     opts.m_plantUmlFormat = p_config.getPlantUmlFormat();
     opts.m_plantUmlWebService = p_config.getPlantUmlWebService();
     opts.m_webGraphviz = p_config.getWebGraphviz();
-    opts.m_mathRenderer = p_config.getMathRenderer();
+    const QString mathRenderer = p_config.getMathRenderer();
+#ifdef VTEXTEDIT_ENABLE_TYPST
+    opts.m_mathRenderer = mathRenderer;
+#else
+    // No typst.js / native Typst bridge in the Qt 5 variant; degrade to KaTeX.
+    opts.m_mathRenderer =
+        mathRenderer == QStringLiteral("typst") ? QStringLiteral("katex") : mathRenderer;
+#endif
     opts.m_mathJaxScript = p_config.getMathJaxScript();
     opts.m_constrainImageWidthEnabled = p_config.getConstrainImageWidthEnabled();
     opts.m_imageAlignCenterEnabled = p_config.getImageAlignCenterEnabled();
@@ -481,6 +488,7 @@ QString HtmlTemplateService::bundledViewerTemplate(BundledViewer p_viewer, const
       }
     }
   } bundle;
+  // Qt 5's QStringLiteral lambda in a local member initializer crashes MSVC 2019.
   bundle.file = QStringLiteral("app:vnote_extra.rcc");
   bundle.root = QStringLiteral("/vxnote-template-") + p_token;
   bundle.registered = QResource::registerResource(bundle.file, bundle.root);
@@ -557,7 +565,10 @@ QString HtmlTemplateService::bundledViewerTemplate(BundledViewer p_viewer, const
                   QStringLiteral("web/js/plantuml.js"), QStringLiteral("web/js/graphviz.js")};
   if (!asciiDoc)
     scripts.append(QStringLiteral("web/js/turndown.js"));
-  scripts += QStringList{QStringLiteral("web/js/markjs.js"), QStringLiteral("web/js/typst.js"),
+  scripts += QStringList{QStringLiteral("web/js/markjs.js"),
+#ifdef VTEXTEDIT_ENABLE_TYPST
+                         QStringLiteral("web/js/typst.js"),
+#endif
                          QStringLiteral("web/js/markdownwebjobs.js")};
   if (!asciiDoc) {
     scripts += c_presentationScripts;
@@ -611,13 +622,13 @@ QString HtmlTemplateService::bundledViewerTemplate(BundledViewer p_viewer, const
       const auto bytes = readBundled(QStringLiteral("web/js/katex/fonts/") + match.captured(1));
       if (bytes.isEmpty())
         return {};
-      embedded += QStringView(source).sliced(offset, match.capturedStart() - offset).toUtf8();
+      embedded += source.mid(offset, match.capturedStart() - offset).toUtf8();
       embedded += "src:url(data:font/woff2;base64,";
       embedded += bytes.toBase64();
       embedded += ") format(\"woff2\")";
       offset = match.capturedEnd();
     }
-    embedded += QStringView(source).sliced(offset).toUtf8();
+    embedded += source.mid(offset).toUtf8();
     if (!offset || embedded.contains("url(fonts/"))
       return {};
     css.swap(embedded);
@@ -687,8 +698,12 @@ QString HtmlTemplateService::bundledViewerTemplate(BundledViewer p_viewer, const
   }
 
   MarkdownWebGlobalOptions options;
+#ifdef VTEXTEDIT_ENABLE_TYPST
   options.m_mathRenderer =
       p_mathRenderer == QStringLiteral("typst") ? QStringLiteral("typst") : QStringLiteral("katex");
+#else
+  options.m_mathRenderer = QStringLiteral("katex");
+#endif
   options.m_webPlantUml = false;
   options.m_webGraphviz = true;
   options.m_protectFromXss = true;
