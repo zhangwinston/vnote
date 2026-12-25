@@ -536,6 +536,23 @@ void TestThemeService::alternatingRowsFollowThemeChanges() {
           native ? nativeRows[i][0] : QColor(svc.paletteColor("widgets#" + widget + "#bg"));
       const QColor alternate =
           native ? nativeRows[i][1] : QColor(svc.paletteColor("base#normal#bg"));
+      // One processEvents() can run ahead of the stylesheet's deferred
+      // re-polish on loaded runners, grabbing a stale previous-theme row
+      // color (observed three runs apart with identical stale values).
+      // Settle bounded on the first row, then keep the exact per-row
+      // comparison below.
+      QVERIFY(QTest::qWaitFor(
+          [&] {
+            QCoreApplication::processEvents();
+            const QRect rect = view->visualRect(view->model()->index(0, 0));
+            if (!rect.isValid()) {
+              return false;
+            }
+            const QPoint sample(view->viewport()->width() - 10, rect.center().y());
+            return view->viewport()->grab().toImage().pixelColor(sample * view->devicePixelRatioF()) ==
+                   base;
+          },
+          5000));
       QCoreApplication::processEvents();
       const auto image = view->viewport()->grab().toImage();
       for (int row = 0; row < 2; ++row) {
