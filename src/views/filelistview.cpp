@@ -550,7 +550,11 @@ void FileListView::dragMoveEvent(QDragMoveEvent *p_event) {
             const bool isAnchor =
                 (pos == QAbstractItemView::AboveItem || pos == QAbstractItemView::BelowItem);
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             const NodeInfo anchorInfo = nodeInfoFromIndex(indexAt(p_event->position().toPoint()));
+#else
+            const NodeInfo anchorInfo = nodeInfoFromIndex(indexAt(p_event->pos()));
+#endif
             if (sameView && isAnchor && isReorderAllowed() && anchorInfo.isValid() &&
                 !anchorInfo.isExternal && !anchorInfo.isFolder) {
               p_event->acceptProposedAction();
@@ -675,7 +679,11 @@ void FileListView::dropEvent(QDropEvent *p_event) {
       // Resolve the anchor index under the drop point. dropIndicatorPosition
       // is reported against indexAt(eventPos); use the same source-of-truth
       // here so the anchor and the indicator stay in lock-step.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       QModelIndex anchorIdx = indexAt(p_event->position().toPoint());
+#else
+      QModelIndex anchorIdx = indexAt(p_event->pos());
+#endif
       const NodeInfo anchorInfo = nodeInfoFromIndex(anchorIdx);
       if (!anchorInfo.isValid() || anchorInfo.isExternal || anchorInfo.isFolder) {
         p_event->setDropAction(Qt::IgnoreAction);

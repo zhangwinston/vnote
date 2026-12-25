@@ -1,6 +1,7 @@
 #include "richtextexporter.h"
 
 #include <QFileInfo>
+#include <QCoreApplication>
 #include <QSaveFile>
 #include <QTextDocument>
 #include <QTextFragment>
@@ -402,10 +403,17 @@ private:
       const auto fmt = block.blockFormat();
       if (list) {
         const bool numbered = ordered(list);
+        // QTextListFormat::start() is Qt 6+; Qt 5 has no ordered-list start
+        // attribute, so numbered lists there render from 1.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        const int listStart = list->format().start();
+#else
+        const int listStart = 1;
+#endif
         if (lists.isEmpty() || lists.last() != list) {
           lists.append(list);
           if (!p_md) {
-            m_output += numbered ? QStringLiteral("<ol start=\"%1\">").arg(list->format().start())
+            m_output += numbered ? QStringLiteral("<ol start=\"%1\">").arg(listStart)
                                  : QStringLiteral("<ul>");
           }
         } else if (!p_md) {
@@ -413,7 +421,7 @@ private:
         }
         if (p_md) {
           m_output += QString(4 * (lists.size() - 1), QLatin1Char(' '));
-          m_output += numbered ? QString::number(list->itemNumber(block) + list->format().start()) +
+          m_output += numbered ? QString::number(list->itemNumber(block) + listStart) +
                                      QStringLiteral(". ")
                                : QStringLiteral("- ");
         } else {
@@ -521,7 +529,15 @@ bool RichTextExporter::renderHtml(const ExportInput &p_input, const ExportHtmlRe
 bool RichTextExporter::render(const ExportInput &p_input, const QString &p_outputFile,
                               bool p_markdown) {
   m_stopped = false;
-  if (!QThread::isMainThread() || !p_input.content.isValidUtf16() ||
+  // QThread::isMainThread() is Qt 6.8+; compare against the main
+  // thread object for the same answer on every Qt version.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+  const bool mainThread = QThread::isMainThread();
+#else
+  const bool mainThread =
+      QThread::currentThread() == QCoreApplication::instance()->thread();
+#endif
+  if (!mainThread || !p_input.content.isValidUtf16() ||
       !validateRichTextHtml(p_input.content.toUtf8())) {
     emit logRequested(tr("Cannot import rich text from %1.").arg(p_input.file.fileName));
     return false;

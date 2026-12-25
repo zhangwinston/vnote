@@ -37,6 +37,8 @@
 #include <gui/services/themeservice.h>
 #include <gui/utils/iconutils.h>
 #include <models/todomodels.h>
+#include <utils/qtcompat.h>
+
 #include <widgets/editors/todotaskview.h>
 
 using namespace vnotex;
@@ -142,7 +144,7 @@ protected:
           QApplication::clipboard()->supportsSelection() && !m_line->isReadOnly() &&
           m_line->isEnabled()) {
         if (containsLineBreak(QApplication::clipboard()->text(QClipboard::Selection))) {
-          m_line->setCursorPosition(m_line->cursorPositionAt(mouse->position().toPoint()));
+          m_line->setCursorPosition(m_line->cursorPositionAt(eventPosition(*mouse)));
           pasteSingleLine(m_line, QClipboard::Selection);
           mouse->accept();
           return true;
@@ -251,7 +253,9 @@ TodoSticker::TodoSticker(ServiceLocator &p_services, QWidget *p_parent)
   connect(m_addTask, &QLineEdit::returnPressed, this, &TodoSticker::submitTask);
   connect(m_edit, &QToolButton::clicked, m_controller, &TodoStickerController::edit);
   connect(m_settings, &QToolButton::clicked, this, &TodoSticker::chooseFile);
-  connect(m_lists, &QComboBox::currentIndexChanged, this, [this](int p_index) {
+  // QComboBox::currentIndexChanged is overloaded on Qt 5 (deprecated QString
+  // overload); QOverload selects the int form on both Qt majors.
+  connect(m_lists, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int p_index) {
     if (p_index >= 0 && !m_controller->isBusy()) {
       const auto kind = m_lists->itemData(p_index, TodoListModel::ViewKindRole);
       if (kind.isValid()) {

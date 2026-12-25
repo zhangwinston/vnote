@@ -416,6 +416,7 @@ Linux cause is unconfirmed; disabling the suite is not evidence that these behav
 
 Windows registrations and Linux Typst insertion remain enabled. Typst cleanup/resources,
 controller, export and native-editor tests remain enabled on all platforms.
+Linux Typst insertion remains enabled. Typst cleanup/resources,
 These CTest-only exclusions do not affect direct executable launches, add `QSKIP`, weaken
 assertions, change deadlines, or relax the separate local Windows whitelist below.
 Re-enable each platform after its failures are fixed and verified on that native platform.
@@ -528,7 +529,7 @@ and cleanup; avoid a one-shot wrapper that captures inherited process pipes.
 ```powershell
 $ErrorActionPreference = "Stop"
 $build = "build-debug" # Replace with the existing build you just compiled
-$qtDir = (Select-String -Path "$build/CMakeCache.txt" -Pattern '^Qt6_DIR:PATH=' |
+$qtDir = (Select-String -Path "$build/CMakeCache.txt" -Pattern '^Qt[56]_DIR:PATH=' |
           Where-Object { $_.Line -notmatch 'NOTFOUND$' } | Select-Object -First 1).Line
 if (-not $qtDir) { throw "No configured Qt directory in $build/CMakeCache.txt" }
 $qtBin = [IO.Path]::GetFullPath((Join-Path ($qtDir -split '=', 2)[1] "../../../bin"))
