@@ -606,7 +606,7 @@ int main(int argc, char *argv[]) {
     serviceLocator.registerService<TagService>(&tagService);
     serviceLocator.registerService<SnippetCoreService>(&snippetCoreService);
     qInfo() << "Services registered (including HookManager)";
-Wire HookManager to NotebookCoreService for firing node operation hooks.
+// Wire HookManager to NotebookCoreService for firing node operation hooks.
     notebookService.setHookManager(&hookManager);
 
     // T6 (notebook-explorer-drag-reorder): wire the SAME NotebookIoGate that
