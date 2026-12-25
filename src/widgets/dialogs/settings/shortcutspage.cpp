@@ -414,12 +414,17 @@ void ShortcutsPage::editShortcut() {
   };
   const auto addField = [&](const QKeySequence &p_key) {
     auto *edit = new QKeySequenceEdit(fields);
+// setMaximumSequenceLength is Qt 6.1+; setFinishingKeyCombinations and
+// setClearButtonEnabled are also Qt 6-only. On Qt 5 the editor accepts its
+// default single-sequence behavior without a clear button.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
     edit->setMaximumSequenceLength(global ? 1 : 4);
     if (multiple) {
       // Tab is a native map binding. Elsewhere keep Tab for keyboard focus traversal.
       edit->setFinishingKeyCombinations({});
     }
     edit->setClearButtonEnabled(multiple);
+#endif
     edit->setKeySequence(p_key);
     edit->setAccessibleName(entry->text(Action));
     rows->addWidget(edit);

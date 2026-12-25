@@ -40,6 +40,7 @@
 #include <utils/htmlutils.h>
 #include <utils/markdownhtmlrenderer.h>
 #include <utils/pathutils.h>
+#include <utils/qtcompat.h>
 #include <utils/utils.h>
 #include <utils/webutils.h>
 #include <vtextedit/asciidocdocument.h>
@@ -310,11 +311,16 @@ QString generateMarkdownViewerTemplate(ConfigMgr2 &p_configMgr,
   // Match the reader's mandatory job bootstrap: the channel handshake needs the bridge
   // before configured scripts run, and providers need the configured workers afterward.
   const auto placeholder = QStringLiteral("<!-- VX_SCRIPTS_PLACEHOLDER -->");
+#ifdef VTEXTEDIT_ENABLE_TYPST
+  const QString typstScriptTag =
+      fillScriptTag(resolveConfigFile(p_configMgr, QStringLiteral("web/js/typst.js")));
+#else
+  const QString typstScriptTag;
+#endif
   htmlTemplate.replace(
       placeholder,
       fillScriptTag(resolveConfigFile(p_configMgr, QStringLiteral("web/js/webviewjobs.js"))) +
-          placeholder +
-          fillScriptTag(resolveConfigFile(p_configMgr, QStringLiteral("web/js/typst.js"))) +
+          placeholder + typstScriptTag +
           fillScriptTag(
               resolveConfigFile(p_configMgr, QStringLiteral("web/js/markdownwebjobs.js"))));
   fillResources(htmlTemplate, viewerResource, p_configMgr);
@@ -494,7 +500,7 @@ bool WebViewExporter::renderHtml(const ExportInput &p_input, const ExportHtmlReq
   auto *watcher = new QFutureWatcher<MarkdownHtmlResult>(QCoreApplication::instance());
   connect(watcher, &QFutureWatcher<MarkdownHtmlResult>::finished, watcher,
           [watcher, self, viewer, generation, cancelled]() {
-            const auto result = watcher->future().takeResult();
+            const auto result = vnotex::futureTakeResult(watcher->future());
             watcher->deleteLater();
             if (!self || !viewer || self->m_viewer != viewer ||
                 self->m_nativeGeneration != generation || self->m_askedToStop ||
@@ -613,7 +619,9 @@ bool WebViewExporter::renderAsciiDoc(const ExportInput &p_input, const ExportOpt
   connect(viewer, &QObject::destroyed, &loop, &QEventLoop::quit);
   connect(adapter, &RenderedDocumentAdapter::workFailed, &loop, &QEventLoop::quit);
   connect(adapter, &RenderedDocumentAdapter::workCancelled, &loop, &QEventLoop::quit);
-  connect(
+  // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
+  // self-disconnects on first delivery the same way on Qt 5.
+  vnotex::connectSingleShot(
       adapter, &RenderedDocumentAdapter::workFinished, &loop,
       [&] {
         if (!current()) {
@@ -634,8 +642,7 @@ bool WebViewExporter::renderAsciiDoc(const ExportInput &p_input, const ExportOpt
         } else {
           adapter->saveContent();
         }
-      },
-      Qt::SingleShotConnection);
+      });
   if (!p_layout) {
     connect(adapter, &RenderedDocumentAdapter::contentReady, &loop,
             [&](const QString &, const QString &p_style, const QString &p_body,
@@ -657,7 +664,7 @@ bool WebViewExporter::renderAsciiDoc(const ExportInput &p_input, const ExportOpt
   const auto cancel =
       qScopeGuard([cancelled] { cancelled->store(true, std::memory_order_release); });
   connect(&watcher, &QFutureWatcher<RenderResult>::finished, &loop, [&] {
-    const auto result = watcher.future().takeResult();
+    const auto result = vnotex::futureTakeResult(watcher.future());
     if (!self || !viewer || self->m_askedToStop || !result.document ||
         result.html.m_html.isNull()) {
       loop.quit();

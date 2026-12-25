@@ -1,6 +1,6 @@
 #include "notebookcoreservice.h"
 
-#include <QByteArrayView>
+#include <utils/qtcompat.h>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -1646,8 +1646,8 @@ FolderListing NotebookCoreService::folderListingFromView(const VxCoreFolderListi
       value.m_existsKnown = entry.exists_known != 0;
       value.m_exists = entry.exists != 0;
       if (entry.metadata_json.size) {
-        value.m_metadata = QJsonValue::fromJson(QByteArrayView(
-            entry.metadata_json.data, static_cast<qsizetype>(entry.metadata_json.size)));
+        value.m_metadata = jsonValueFromUtf8(
+            entry.metadata_json.data, static_cast<qsizetype>(entry.metadata_json.size));
       }
       value.m_tags.reserve(static_cast<qsizetype>(entry.tag_count));
       for (size_t j = 0; j < entry.tag_count; ++j) {
@@ -2111,10 +2111,11 @@ NoteOperationResult NotebookCoreService::createFileWithContent(
       if (external && p_assets) {
         const QFileInfo assets(
             NoteArchiveAssets::folder(*this, {{}, candidate.absoluteFilePath()}));
-        if (assets.exists() || assets.isSymbolicLink() || assets.isJunction())
+        if (assets.exists() || fileInfoIsSymbolicLink(assets) || fileInfoIsJunction(assets))
           continue;
       }
-      if (!candidate.exists() && !candidate.isSymbolicLink() && !candidate.isJunction())
+      if (!candidate.exists() && !fileInfoIsSymbolicLink(candidate) &&
+          !fileInfoIsJunction(candidate))
         return name;
     }
     return QString();

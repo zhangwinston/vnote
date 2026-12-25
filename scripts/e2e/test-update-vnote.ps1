@@ -134,6 +134,7 @@ if ($ChildMode -ne 'Run') {
         }
         $script:VNoteTrustedKeys = @($config.PublicKey)
         $code = Invoke-VNoteUpdate -Source $config.Source -Version '9.1.0' -CurrentVersion '9.0.0' `
+            -Variant $config.Variant `
             -InstallDir $config.InstallDir -ParentProcessId $config.ParentProcessId `
             -PipeName $config.PipeName -Token $config.Token
         exit ([int]$code)
@@ -425,7 +426,7 @@ function New-FixtureAttempt {
 function Read-FixtureManifest {
     param($Artifacts, [string[]]$Keys = @($script:PublicKey))
     return (Read-VerifiedVNoteManifest -Path $Artifacts.Manifest -SignaturePath $Artifacts.Signature `
-        -MinisignPath $MinisignPath -Version '9.1.0' -CurrentVersion '9.0.0' -TrustedKeys $Keys)
+        -MinisignPath $MinisignPath -Version '9.1.0' -CurrentVersion '9.0.0' -Variant 'win64' -TrustedKeys $Keys)
 }
 
 function Expand-FixturePackage {
@@ -441,7 +442,8 @@ function Expand-FixturePackage {
 function Receive-FixturePackage {
     param([string]$Source, [string]$InstallDir = $script:VNoteInstallRoot, [string]$CurrentVersion = '9.0.0')
     $stage = New-FixtureAttempt
-    $assets = Get-VNoteReleaseAssets -Source $Source -Version '9.1.0'
+    $release = Get-VNoteRelease -Source $Source -Version '9.1.0'
+    $assets = Select-VNoteReleaseAssets -Release $release -Version '9.1.0' -Variant 'win64'
     $manifestPath = Join-Path $stage 'release.manifest.json'
     $signaturePath = $manifestPath + '.minisig'
     Receive-VNoteFile -Url $assets.Manifest -Destination $manifestPath -Source $Source -MaxBytes 16777216
@@ -752,7 +754,7 @@ try {
     (New-Object Random(1907)).NextBytes($reusable)
     [IO.File]::WriteAllBytes((Join-Path $tree 'resources/reusable.bin'), $reusable)
     & (Join-Path $PSScriptRoot '../gen-update-package.ps1') -ExtractedDir $tree -Version '9.1.0' `
-        -Commit ('a' * 40) -Channel stable -OutputDir $packageParent `
+        -Variant 'win64' -Commit ('a' * 40) -Channel stable -OutputDir $packageParent `
         -MinisignSecretKey $script:SecretKey -SkipDelta
     $manifest = Join-Path $packageParent ($name + '.manifest.json')
     $script:Package = [pscustomobject]@{
@@ -767,13 +769,13 @@ try {
     Write-FixtureText (Join-Path $baseTree 'Qt6Core.dll') 'generation A core'
     [IO.File]::Delete((Join-Path $baseTree 'newfeature/brand_new.dll'))
     & (Join-Path $PSScriptRoot '../gen-update-package.ps1') -ExtractedDir $baseTree -Version '9.0.0' `
-        -Commit ('b' * 40) -Channel stable -OutputDir $baseParent `
+        -Variant 'win64' -Commit ('b' * 40) -Channel stable -OutputDir $baseParent `
         -MinisignSecretKey $script:SecretKey -SkipDelta
     $deltaParent = New-FixtureDirectory 'delta package'
     $deltaTree = Join-Path $deltaParent $name
     Copy-FixtureTree $tree $deltaTree
     & (Join-Path $PSScriptRoot '../gen-update-package.ps1') -ExtractedDir $deltaTree -Version '9.1.0' `
-        -Commit ('a' * 40) -Channel stable -OutputDir $deltaParent `
+        -Variant 'win64' -Commit ('a' * 40) -Channel stable -OutputDir $deltaParent `
         -MinisignSecretKey $script:SecretKey -BaseManifestPath (Join-Path $baseParent 'VNote-9.0.0-win64.manifest.json')
     $deltaManifestPath = Join-Path $deltaParent ($name + '.manifest.json')
     $script:DeltaPackage = [pscustomobject]@{
@@ -1410,7 +1412,7 @@ public static class VNoteMappedImageFixture {
     $parent = Start-FixtureParent $lifecycleInstall 'accept' 0
     $attempt = @{
         Updater = $helperScript; BaseUrl = $script:BaseUrl; Port = $port; PublicKey = $script:PublicKey
-        Source = 'github'; InstallDir = $lifecycleInstall
+        Source = 'github'; Variant = 'win64'; InstallDir = $lifecycleInstall
         ParentProcessId = $parent.Child.Process.Id; PipeName = $parent.Pipe; Token = $parent.Token
     }
     $helper = Start-FixtureMode Update $attempt 'failed-real-updater'

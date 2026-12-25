@@ -29,6 +29,7 @@
 #include <gui/utils/imageutils.h>
 #include <utils/fileutils2.h>
 #include <utils/pathutils.h>
+#include <utils/qtcompat.h>
 #include <vtextedit/vasciidoceditor.h>
 #include <vtextedit/vtextedit.h>
 #include <widgets/dialogs/imageinsertdialog.h>
@@ -138,7 +139,7 @@ bool contained(const QString &p_root, const QString &p_path, bool p_directory) {
   for (const auto &part : parts) {
     path = QDir(path).filePath(part);
     const QFileInfo info(path);
-    if (info.isSymLink() || info.isJunction()) {
+    if (info.isSymLink() || vnotex::fileInfoIsJunction(info)) {
       return false;
     }
     if (!info.exists()) {
@@ -340,7 +341,8 @@ bool unchanged(const Item &p_item, const QString &p_stored, bool p_attachment) {
       return false;
     }
     const auto *expected = p_attachment ? original : p_item.image.bytes.constData() + offset;
-    if (QByteArrayView(actual, length) != QByteArrayView(expected, length)) {
+    if (QByteArrayViewCompat(actual, static_cast<int>(length)) !=
+        QByteArrayViewCompat(expected, static_cast<int>(length))) {
       return false;
     }
     offset += length;
@@ -473,9 +475,14 @@ struct AsciiDocResourceController::State {
           cancelled.append(std::move(request.callback));
         }
       }
-      queue.removeIf([p_includingImports](const Request &p_request) {
-        return p_includingImports || !p_request.picked;
-      });
+      // QList::removeIf is Qt 6.1+; the erase-iterate loop is identical.
+      for (auto it = queue.begin(); it != queue.end();) {
+        if (p_includingImports || !it->picked) {
+          it = queue.erase(it);
+        } else {
+          ++it;
+        }
+      }
       if (retireHead) {
         ++generation(web);
         if (web) {
@@ -883,8 +890,7 @@ void AsciiDocResourceController::State::choose(const Target &p_target, const QLi
 void AsciiDocResourceController::State::imageDialog(const Target &p_target, const QString &p_source,
                                                     const QImage &p_pixels,
                                                     const QByteArray &p_encoded) {
-  auto *picker = new ImageInsertDialog(tr("Insert Image"), {}, {}, {}, services.get<ConfigMgr2>(),
-                                       true, window);
+  auto *picker = new ImageInsertDialog(tr("Insert Image"), {}, {}, {}, services.get<ConfigMgr2>(), true, window);
   picker->setAttribute(Qt::WA_DeleteOnClose);
   picker->setAsciiDocMode();
   dialog = picker;
@@ -1016,7 +1022,9 @@ void AsciiDocResourceController::State::apply(const Target &p_target, Choice p_c
     if (!document) {
       // Never assume an absent parser result means an empty imagesdir. Await the current
       // metadata, but never replay this operation at a later cursor or on a different note.
-      QObject::connect(
+      // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
+      // self-disconnects on first delivery the same way on Qt 5.
+      vnotex::connectSingleShot(
           p_target.editor, &vte::VAsciiDocEditor::documentReady, owner,
           [this, p_target, p_choice,
            items = std::move(p_items)](const vte::AsciiDocDocumentPtr &p_doc, quint64) mutable {
@@ -1025,8 +1033,7 @@ void AsciiDocResourceController::State::apply(const Target &p_target, Choice p_c
             } else if (!p_doc && current(p_target)) {
               emit owner->message(tr("Unable to resolve the document's image directory"));
             }
-          },
-          Qt::SingleShotConnection);
+          });
       p_target.editor->requestDocument();
       return;
     }
@@ -1106,7 +1113,7 @@ void AsciiDocResourceController::State::apply(const Target &p_target, Choice p_c
         const auto suffix = item.image.mime.section(u'/', 1);
         const auto name = FileUtils2::generateUniqueFileName(folder, {}, suffix);
         const QFileInfo candidate(QDir(folder), name);
-        if (candidate.isSymLink() || candidate.isJunction()) {
+        if (candidate.isSymLink() || vnotex::fileInfoIsJunction(candidate)) {
           emit guard->message(tr("The selected resource cannot be inserted"));
           return;
         }

@@ -7,15 +7,19 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 # submodules' include(GNUInstallDirs) has already cached "bin" by the time this
 # file is processed, so a set() at this point is silently ignored.
 
-find_package(Qt6 REQUIRED COMPONENTS Concurrent Core Core5Compat Gui Network PrintSupport
-    Quick QuickWidgets Svg Widgets WebChannel WebEngineWidgets LinguistTools)
+find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Concurrent Core Gui Network PrintSupport Sql Quick QuickWidgets Svg Widgets WebChannel WebEngineWidgets LinguistTools)
+find_package(Qt${QT_DEFAULT_MAJOR_VERSION} OPTIONAL_COMPONENTS Core5Compat)
 
-qt_standard_project_setup()
+if ((QT_DEFAULT_MAJOR_VERSION GREATER 5))
+    qt_standard_project_setup()
+else()
+    set(CMAKE_AUTOMOC ON)
+    set(CMAKE_AUTORCC ON)
+    set(CMAKE_AUTOUIC ON)
+endif()
 
 add_subdirectory(http)
 add_subdirectory(api)
-add_subdirectory(integrations/owneripc)
-add_subdirectory(cli)
 
 # Application icon on Windows
 set(VX_APP_ICON_RC_WIN data/core/icons/vnote.rc)
@@ -78,7 +82,64 @@ add_custom_target(lrelease DEPENDS ${VX_GENERATED_QM_FILES} ${VX_STAGED_PREBUILT
 # Resources
 set(VX_RESOURCE_FILES data/core/core.qrc)
 set(VX_EXTRA_RESOURCE_FILES_RCC ${CMAKE_CURRENT_BINARY_DIR}/vnote_extra.rcc)
-qt_add_binary_resources(VX_EXTRA_RESOURCE data/extra/extra.qrc DESTINATION ${VX_EXTRA_RESOURCE_FILES_RCC} OPTIONS -compress 9)
+set(VX_EXTRA_QRC_FILE ${CMAKE_CURRENT_LIST_DIR}/data/extra/extra.qrc)
+if(NOT QT_DEFAULT_MAJOR_VERSION GREATER 5)
+    # The pdf.js viewer (served over the Qt >= 6.9 only vxpdf:// scheme) never
+    # runs in the Qt 5.15 / Windows 7 variant; keep its ~10 MB asset tree out
+    # of that package. Nothing on Qt 5 resolves these resources.
+    #
+    # A bare <file>PATH</file> entry uses PATH as the resource ALIAS. The
+    # previous approach rewrote the paths in place to be relative to the
+    # binary directory, which (a) destroyed every alias so all entries
+    # registered under :/vnotex/data/extra/src/src/data/extra/... and startup
+    # aborted in ThemeService ("no available themes found") right after the
+    # splash, and (b) broke on container layouts where the binary dir and the
+    # source dir share no relative prefix.
+    #
+    # Instead, materialize a filtered COPY of data/extra in the build tree at
+    # the SAME depth: build/<...>/data-extra/extra-qt5.qrc sits beside a copied
+    # data/extra tree, so every original relative path (including the two
+    # docs/ changelog entries pointing at the repository root) keeps working
+    # unchanged. rcc (and CMake's dependency scan) resolve <file> paths
+    # relative to the qrc file itself; the copies preserve them.
+    set(VX_EXTRA_QRC_DIR "${CMAKE_CURRENT_BINARY_DIR}/data-extra")
+    # Copy the CONTENTS of data/extra (not the directory itself) so the copied
+    # extra.qrc keeps its exact original depth: its relative entries (including
+    # ../../../docs pointing at the repository root) resolve identically from
+    # the copy.
+    file(COPY "${CMAKE_CURRENT_LIST_DIR}/data/extra/" DESTINATION "${VX_EXTRA_QRC_DIR}")
+    # Drop the excluded pdf.js tree from the copy so nothing references it.
+    file(REMOVE_RECURSE "${VX_EXTRA_QRC_DIR}/web/pdf.js")
+    file(STRINGS "${VX_EXTRA_QRC_DIR}/extra.qrc" VX_EXTRA_QRC_LINES)
+    list(FILTER VX_EXTRA_QRC_LINES EXCLUDE REGEX ">web/pdf\\.js/")
+    list(LENGTH VX_EXTRA_QRC_LINES VX_EXTRA_QRC_COUNT)
+    string(REPLACE ";" "\n" VX_EXTRA_QRC_TEXT "${VX_EXTRA_QRC_LINES}")
+    string(APPEND VX_EXTRA_QRC_TEXT "\n")
+    # The two docs changelog entries point at the REPOSITORY root docs/
+    # directory via ../../../docs (relative to the source tree's extra.qrc).
+    # The copied qrc lives at a different depth, so re-derive just those two
+    # paths from the copy's own location; their explicit aliases are untouched.
+    # CMAKE_CURRENT_LIST_DIR is <repo>/src here; <repo>/docs is one level up.
+    file(RELATIVE_PATH VX_DOCS_REL "${VX_EXTRA_QRC_DIR}"
+        "${CMAKE_CURRENT_LIST_DIR}/../docs")
+    string(REGEX REPLACE "(<file alias=\"[^\"]*\">)[^<]*docs/(changes[^<]*)</file>"
+                         "\\1${VX_DOCS_REL}/\\2</file>"
+                         VX_EXTRA_QRC_TEXT "${VX_EXTRA_QRC_TEXT}")
+    # The syntax-highlighting LICENSE entries point at the submodule the same
+    # way (../../../libs/vtextedit/libs/syntax-highlighting/LICENSES); re-derive
+    # them from the copy's location too, or the Windows sibling-build layout
+    # cannot find the license files when compiling vnote_extra.rcc.
+    file(RELATIVE_PATH VX_SYNHI_LICENSES_REL "${VX_EXTRA_QRC_DIR}"
+        "${CMAKE_CURRENT_LIST_DIR}/../libs/vtextedit/libs/syntax-highlighting/LICENSES")
+    string(REGEX REPLACE "(<file alias=\"[^\"]*\">)[^<]*libs/syntax-highlighting/LICENSES/"
+                         "\\1${VX_SYNHI_LICENSES_REL}/"
+                         VX_EXTRA_QRC_TEXT "${VX_EXTRA_QRC_TEXT}")
+    file(WRITE "${VX_EXTRA_QRC_DIR}/extra-qt5.qrc" "${VX_EXTRA_QRC_TEXT}")
+    set(VX_EXTRA_QRC_FILE "${VX_EXTRA_QRC_DIR}/extra-qt5.qrc")
+    message(STATUS "Qt 5 build: pdf.js assets excluded from extra resources "
+                   "(${VX_EXTRA_QRC_COUNT} entries)")
+endif()
+qt_add_binary_resources(VX_EXTRA_RESOURCE ${VX_EXTRA_QRC_FILE} DESTINATION ${VX_EXTRA_RESOURCE_FILES_RCC} OPTIONS -compress 9)
 
 add_executable(vnote WIN32 MACOSX_BUNDLE
     application.cpp application.h
@@ -92,25 +153,33 @@ add_executable(vnote WIN32 MACOSX_BUNDLE
 add_dependencies(vnote VX_EXTRA_RESOURCE)
 
 # Always refresh runtime dependencies, including builds that do not relink vnote.
-add_custom_target(vnote_typst_runtime)
-add_dependencies(vnote_typst_runtime VTextEditTypst VTextEdit)
-if(WIN32)
-    # VNote's package is flat: the required DLL must never land in pruned lib/bin.
-    add_custom_command(TARGET vnote_typst_runtime
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:vnote>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:VTextEdit>" "$<TARGET_FILE:VTextEditTypst>"
-            "$<TARGET_FILE_DIR:vnote>"
-        VERBATIM
-    )
-elseif(APPLE)
-    # macOS packages the build bundle directly, not the ordinary install tree.
-    add_custom_command(TARGET vnote_typst_runtime
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:vnote>/../Frameworks"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:VTextEditTypst>" "$<TARGET_FILE_DIR:vnote>/../Frameworks"
-        VERBATIM
-    )
+# The VTextEditTypst target only exists when the native Typst editor is built
+# (Qt 6 only; see libs/CMakeLists.txt); the RPATH settings below apply to every
+# build because VTextEdit itself is always a runtime dependency.
+if(VTEXTEDIT_ENABLE_TYPST)
+    add_custom_target(vnote_typst_runtime)
+    add_dependencies(vnote_typst_runtime VTextEditTypst VTextEdit)
+    if(WIN32)
+        # VNote's package is flat: the required DLL must never land in pruned lib/bin.
+        add_custom_command(TARGET vnote_typst_runtime
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:vnote>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:VTextEdit>" "$<TARGET_FILE:VTextEditTypst>"
+                "$<TARGET_FILE_DIR:vnote>"
+            VERBATIM
+        )
+    elseif(APPLE)
+        # macOS packages the build bundle directly, not the ordinary install tree.
+        add_custom_command(TARGET vnote_typst_runtime
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:vnote>/../Frameworks"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:VTextEditTypst>" "$<TARGET_FILE_DIR:vnote>/../Frameworks"
+            VERBATIM
+        )
+    endif()
+    add_dependencies(vnote vnote_typst_runtime)
+endif()
+if(APPLE)
     set_property(TARGET vnote vnote-cli APPEND PROPERTY BUILD_RPATH "@executable_path/../Frameworks")
     set_property(TARGET vnote vnote-cli APPEND PROPERTY INSTALL_RPATH "@executable_path/../Frameworks")
 elseif(UNIX)
@@ -118,7 +187,6 @@ elseif(UNIX)
     set_property(TARGET vnote vnote-cli APPEND PROPERTY INSTALL_RPATH "$ORIGIN/${VX_RUNTIME_LIBDIR}")
     set_property(TARGET vnote vnote-cli PROPERTY BUILD_RPATH_USE_ORIGIN TRUE)
 endif()
-add_dependencies(vnote vnote_typst_runtime)
 
 # Stage all translation catalogs next to the build-tree executable so local runs
 # match packaged builds (VNote, VTextEdit, m3, and Qt catalogs).
@@ -191,15 +259,19 @@ target_compile_definitions(vnote PRIVATE
 add_subdirectory(net)
 add_subdirectory(core)
 add_subdirectory(integrations/httpapi)
+add_subdirectory(integrations/owneripc)
+add_subdirectory(cli)
 
 # Shared sync validation is compiled in core_services rather than in vnote.
-if((Qt6Widgets_VERSION VERSION_GREATER_EQUAL 6.7.0))
-    qt_add_lupdate(TS_FILES ${VX_TS_FILES}
-        SOURCE_TARGETS vnote vnote_httpapi
-        SOURCES core/services/syncsettings.cpp)
-else()
-    qt_add_lupdate(vnote TS_FILES ${VX_TS_FILES}
-        SOURCES core/services/syncsettings.cpp)
+if((QT_DEFAULT_MAJOR_VERSION EQUAL 6))
+    if((Qt6Widgets_VERSION VERSION_GREATER_EQUAL 6.7.0))
+        qt_add_lupdate(TS_FILES ${VX_TS_FILES}
+            SOURCE_TARGETS vnote vnote_httpapi
+            SOURCES core/services/syncsettings.cpp)
+    else()
+        qt_add_lupdate(vnote TS_FILES ${VX_TS_FILES}
+            SOURCES core/services/syncsettings.cpp)
+    endif()
 endif()
 
 add_subdirectory(gui)
@@ -222,15 +294,12 @@ target_link_libraries(vnote PRIVATE
     Qt::Gui
     Qt::Network
     Qt::PrintSupport
-    Qt::Quick
-    Qt::QuickWidgets
     Qt::Svg
     Qt::WebChannel
     Qt::WebEngineWidgets
     Qt::Widgets
     core_services
     vnote_httpapi
-    vnote_owneripc_server
     cmark
     VTextEdit
     qhotkey
@@ -239,7 +308,11 @@ target_link_libraries(vnote PRIVATE
     m3::qt_editor
 )
 
-target_link_libraries(vnote PRIVATE Qt::Core5Compat)
+if((QT_DEFAULT_MAJOR_VERSION GREATER 5))
+    target_link_libraries(vnote PRIVATE
+        Qt::Core5Compat
+    )
+endif()
 
 if(APPLE)
     target_link_libraries(vnote PRIVATE ${VX_APPKIT_LIBRARY})
@@ -247,7 +320,6 @@ endif()
 
 get_target_property(VX_SODIUM_SOURCE_DIR sodium SOURCE_DIR)
 get_target_property(VX_PUGIXML_LICENSE pugixml VXCORE_LICENSE_FILE)
-get_target_property(VX_YAML_LICENSE yaml VXCORE_LICENSE_FILE)
 get_target_property(VX_HTTP_LICENSE vnote_http VNOTE_HTTP_LICENSE_FILE)
 if(NOT APPLE)
     get_target_property(VX_CURL_LICENSE vxcore_webdav_curl VXCORE_LICENSE_FILE)
@@ -296,9 +368,6 @@ elseif(APPLE)
         "${VX_PUGIXML_LICENSE}"
         "$<TARGET_FILE_DIR:vnote>/../Resources/LICENSE.pugixml"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${VX_YAML_LICENSE}"
-        "$<TARGET_FILE_DIR:vnote>/../Resources/LICENSE.libyaml"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${PROJECT_SOURCE_DIR}/libs/m3/LICENSE"
         "$<TARGET_FILE_DIR:vnote>/../Resources/LICENSE.m3"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -319,7 +388,7 @@ endif()
 
 # Installation
 if (WIN32)
-    install(TARGETS vnote vnote-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(TARGETS vnote RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES "${PROJECT_SOURCE_DIR}/package/qt.conf" DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES "${PROJECT_SOURCE_DIR}/scripts/windows-context-menu.ps1"
         DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -331,7 +400,6 @@ if (WIN32)
     install(FILES "${VX_SODIUM_SOURCE_DIR}/LICENSE"
         DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME LICENSE.libsodium-cmake)
     install(FILES "${VX_PUGIXML_LICENSE}" DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME LICENSE.pugixml)
-    install(FILES "${VX_YAML_LICENSE}" DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME LICENSE.libyaml)
     install(FILES "${VX_CURL_LICENSE}" DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME LICENSE.curl)
     install(FILES "${PROJECT_SOURCE_DIR}/libs/m3/LICENSE"
         DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME LICENSE.m3)
@@ -367,7 +435,7 @@ elseif(APPLE)
         MACOSX_BUNDLE_COPYRIGHT "Distributed under LGPL-3.0 license. Copyright (c) 2024 app.vnote.fun"
     )
 else()
-    install(TARGETS vnote vnote-cli
+    install(TARGETS vnote
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
@@ -377,7 +445,6 @@ else()
     install(FILES "${VX_SODIUM_SOURCE_DIR}/LICENSE"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/vnote RENAME LICENSE.libsodium-cmake)
     install(FILES "${VX_PUGIXML_LICENSE}" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/vnote RENAME LICENSE.pugixml)
-    install(FILES "${VX_YAML_LICENSE}" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/vnote RENAME LICENSE.libyaml)
     install(FILES "${VX_CURL_LICENSE}" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/vnote RENAME LICENSE.curl)
     install(FILES "${PROJECT_SOURCE_DIR}/libs/m3/LICENSE"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/vnote RENAME LICENSE.m3)

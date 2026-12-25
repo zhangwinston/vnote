@@ -45,6 +45,7 @@
 #include <gui/utils/printutils.h>
 #include <gui/utils/widgetutils.h>
 #include <utils/clipboardutils.h>
+#include <utils/qtcompat.h>
 #include <vtextedit/vasciidoceditor.h>
 #include <vtextedit/vtextedit.h>
 
@@ -77,8 +78,22 @@ bool isResourceMime(const QMimeData *p_data) {
   return false;
 }
 
+// QLabel::pixmap() returns a value since Qt 6.7 and a pointer before; null
+// means "no pixmap" in both.
+QPixmap previewPixmap(const QLabel *p_label) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  return p_label->pixmap();
+#else
+  const QPixmap *p = p_label->pixmap();
+  return p ? *p : QPixmap();
+#endif
+}
+
 void copyPreview(const QLabel *p_label) {
-  const auto pixmap = p_label->pixmap();
+  const QPixmap pixmap = previewPixmap(p_label);
+  if (pixmap.isNull()) {
+    return;
+  }
   QImage image(pixmap.size(), QImage::Format_ARGB32);
   image.fill(p_label->autoFillBackground()
                  ? p_label->palette().color(QPalette::Window)
@@ -607,7 +622,7 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
   const auto hit =
       m_editor->previewAt(cursor.position(), keyboard ? QPoint(-1, -1) : p_event->pos());
   QPointer<QLabel> preview = qobject_cast<QLabel *>(hit.m_widget);
-  if (preview && preview->pixmap().isNull()) {
+  if (preview && previewPixmap(preview).isNull()) {
     preview.clear();
   }
   const bool imagePreview =
@@ -616,7 +631,7 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
   if (preview) {
     add(tr("Copy In-Place Preview"), [this, preview, start = hit.m_start] {
       if (preview && m_editor->previewAt(start).m_widget == preview &&
-          !preview->pixmap().isNull()) {
+          !previewPixmap(preview).isNull()) {
         copyPreview(preview);
       }
     });
@@ -660,7 +675,7 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
           }
           auto *dialog =
               new ImageSizeDialog(tr("Resize Image"), size.width, size.height,
-                                  preview ? preview->pixmap().size() : QSize(), m_editor);
+                                  preview ? previewPixmap(preview).size() : QSize(), m_editor);
           dialog->setAttribute(Qt::WA_DeleteOnClose);
           m_resizeDialog = dialog;
           connect(dialog, &QDialog::rejected, this, [this] { m_resizeDialog.clear(); });
@@ -845,7 +860,7 @@ bool AsciiDocViewWindow::eventFilter(QObject *p_watched, QEvent *p_event) {
     auto *drop = static_cast<QDropEvent *>(p_event);
     if (isResourceMime(drop->mimeData())) {
       auto *edit = m_editor->getTextEdit();
-      edit->setTextCursor(edit->cursorForPosition(drop->position().toPoint()));
+      edit->setTextCursor(edit->cursorForPosition(vnotex::eventPosition(*drop)));
       if (m_resources->insertMimeData(m_editor, drop->mimeData())) {
         drop->setDropAction(Qt::CopyAction);
         drop->accept();
@@ -1763,10 +1778,19 @@ void AsciiDocViewWindow::printDocument(const QSharedPointer<QPrinter> &p_printer
     m_editor->getTextEdit()->print(p_printer.get());
   } else if (readerCurrent()) {
     // WebEngine retains a raw printer pointer until printFinished.
-    connect(
+    // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
+    // self-disconnects on first delivery the same way on Qt 5.
+// QWebEngineView::print()/printFinished are Qt 6.4+; Qt 5.15's QtWebEngine
+// exposes no web-printing API at all, so the Win7 variant degrades to
+// printing the note source from the editor instead of the rendered view.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
+    vnotex::connectSingleShot(
         m_viewer, &QWebEngineView::printFinished, m_viewer,
-        [printer = p_printer](bool) { Q_UNUSED(printer); }, Qt::SingleShotConnection);
+        [printer = p_printer](bool) { Q_UNUSED(printer); });
     m_viewer->print(p_printer.get());
+#else
+    m_editor->getTextEdit()->print(p_printer.get());
+#endif
   } else {
     m_pendingPrinter = p_printer;
     requestRender();

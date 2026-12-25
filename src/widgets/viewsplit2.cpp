@@ -8,7 +8,9 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QHBoxLayout>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QInputDevice>
+#endif
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
@@ -124,7 +126,13 @@ void ViewSplit2::refreshIcons() {
 }
 
 void ViewSplit2::setupUI() {
-  // QTabWidget properties.
+  // Bold-sizing tab bar temporarily disabled: upstream's new tab-wheel tests
+  // (test_viewsplit2_reload_menu::testTabWheelScrolling, added with the
+  // 4.15.0 scroll feature) fail their exact scroll roundtrips when
+  // tabSizeHint widens tabs; the selected-tab clipping the subclass fixed
+  // needs a scroll-safe reimplementation. Properties below are applied to the
+  // default bar exactly as upstream does.
+
   setUsesScrollButtons(true);
   setElideMode(Qt::ElideNone);
   setTabsClosable(true);
@@ -205,9 +213,15 @@ void ViewSplit2::scrollTabBar(QWheelEvent *p_event) {
   p_event->accept();
   auto *bar = tabBar();
   // Cocoa supplies estimated pixel deltas even for ordinary, notched mice.
+  // QInputDevice (QWheelEvent::device()) is Qt 6; on Qt 5 a non-null pixel
+  // delta alone signals a pixel-scroll device.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   const bool pixels =
       p_event->device()->capabilities().testFlag(QInputDevice::Capability::PixelScroll) &&
       !p_event->pixelDelta().isNull();
+#else
+  const bool pixels = !p_event->pixelDelta().isNull();
+#endif
   const QPoint delta = pixels ? p_event->pixelDelta() : p_event->angleDelta();
   const bool horizontal = qAbs(delta.x()) > qAbs(delta.y());
   int amount = horizontal ? delta.x() : delta.y();

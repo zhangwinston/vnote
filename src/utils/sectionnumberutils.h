@@ -113,7 +113,9 @@ public:
     static const QRegularExpression prefix(
         QStringLiteral("^\\s*[0-9]+(?:\\.[0-9]+)*[.)]?(?:\\s+|$)"),
         QRegularExpression::UseUnicodePropertiesOption);
-    return int(prefix.matchView(p_text).capturedLength());
+    // QRegularExpression::matchView() is Qt 6.5+; a plain match() over the
+    // view's copy yields the same anchored result on every version.
+    return int(prefix.match(p_text.toString()).capturedLength());
   }
 
   static const QStringList &getSupportedPatterns() {

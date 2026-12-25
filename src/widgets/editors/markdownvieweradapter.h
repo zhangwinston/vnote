@@ -49,10 +49,12 @@ public:
 
   void setProtectedView(bool p_protected);
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
   // Native-only capability binding. The GUI-thread predicate must not emit signals
   // or process events. Missing/revoked authorization denies protected native Typst rendering.
   void setProtectedTypstAuthorization(std::function<bool()> p_authorize);
   void revokeProtectedTypst();
+#endif // VTEXTEDIT_ENABLE_TYPST
 
   // Native-only syntax policy: the page cannot choose a theme, buffer or profile.
   void setSyntaxHighlightTheme(const vte::SyntaxHighlighting::ThemeSnapshot &p_theme);
@@ -127,8 +129,10 @@ public slots:
   void renderGraph(quint64 p_id, quint64 p_index, const QString &p_format, const QString &p_lang,
                    const QString &p_text, int p_imageIndex);
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
   void renderTypstMath(const QString &p_id, const QString &p_scope, const QString &p_source,
                        bool p_display, const QString &p_foreground);
+#endif // VTEXTEDIT_ENABLE_TYPST
 
   // Web side requests to toggle the task list item at 0-based source line
   // @p_lineNumber to @p_checked.

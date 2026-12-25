@@ -14,6 +14,7 @@
 #include <core/services/buffer2.h>
 #include <core/services/bufferservice.h>
 #include <core/services/hookmanager.h>
+#include <utils/qtcompat.h>
 
 using namespace vnotex;
 
@@ -223,15 +224,14 @@ void MarkdownRenderController::startHeading() {
   m_headingsPending.pop_front();
   auto *watcher = new QFutureWatcher<NativeResult>();
   const QPointer<MarkdownRenderController> guard(this);
-  connect(
+  connectSingleShot(
       watcher, &QFutureWatcher<NativeResult>::finished, watcher,
       [watcher, guard]() {
-        auto output = watcher->future().takeResult();
+        auto output = futureTakeResult(watcher->future());
         watcher->deleteLater();
         if (guard)
           guard->finishHeading(std::move(output.result), std::move(output.lease));
-      },
-      Qt::SingleShotConnection);
+      });
   watcher->setFuture(Input::run(std::move(m_headingActive->input), m_headingActive->cancelled,
                                 std::move(m_headingActive->lease), false));
 }

@@ -81,7 +81,9 @@
 #include <utils/autostartutils.h>
 #include <utils/docsutils.h>
 #include <vtextedit/spellchecker.h>
+#ifdef VTEXTEDIT_ENABLE_TYPST
 #include <vtextedit/typstruntime.h>
+#endif
 #include <vxcore/notebook_json_keys.h>
 #include <vxcore/vxcore.h>
 #include <widgets/editors/markdownviewerpool.h>
@@ -813,9 +815,11 @@ int main(int argc, char *argv[]) {
     startup.checkpoint("theme");
 
     // Outlives every editor and accepted-close image scan; native calls drain on teardown.
+#ifdef VTEXTEDIT_ENABLE_TYPST
     vte::TypstRuntime typstRuntime;
     serviceLocator.registerService<vte::TypstRuntime>(&typstRuntime);
     startup.checkpoint("typst_runtime");
+#endif
 
     // Shared QtWebEngine profile with a disk HTTP cache. Declared here (before MainWindow2) so
     // that stack destruction tears the window - and every page using this profile - down first.
@@ -881,8 +885,14 @@ int main(int argc, char *argv[]) {
     // Without this, a failed TLS backend is invisible until the user clicks
     // "Check for Updates" or uploads an image and gets a raw Qt error string.
     if (!QSslSocket::supportsSsl()) {
+#if defined(Q_OS_WIN) && (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+      qCritical() << "TLS is unavailable: OpenSSL could not be loaded. HTTPS features "
+                     "(update check, image hosting) will not work. Expected "
+                     "libssl-1_1-x64.dll / libcrypto-1_1-x64.dll next to vnote.exe.";
+#else
       qCritical() << "TLS is unavailable: no working QSslSocket backend. HTTPS features "
                      "(update check, image hosting) will not work.";
+#endif
     }
 
     DocsUtils::setLocale(uiLocale);
@@ -1098,7 +1108,8 @@ int main(int argc, char *argv[]) {
       qCritical() << "failed to start the replacement process at" << restartExePath;
     }
 
-    return 0;
+    // Must use exit() in Linux to quit the parent process in Qt 5.12.
+    exit(0);
   }
 
   return ret;

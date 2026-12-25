@@ -24,13 +24,33 @@ add_subdirectory(QHotkey)
 # set(CMAKE_MSVC_RUNTIME_LIBRARY ... FORCE) (libs/vxcore/third_party/CMakeLists.txt)
 # ahead of vtextedit's configure, applying it to syntax-highlighting, katevi,
 # sonnet, hunspell and VTextEdit. Do not reorder.
-set(VTEXTEDIT_ENABLE_TYPST ON CACHE BOOL "Build the required native Typst editor" FORCE)
+# The native Typst editor stack (typstcompiler, VTextEditTypst) needs Qt6Pdf;
+# the Qt 5.15 / Windows 7 variant builds without it, and vnote guards its own
+# Typst call sites with the VTEXTEDIT_ENABLE_TYPST compile definition that
+# vtextedit exports only when this is ON.
+if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
+    set(VTEXTEDIT_ENABLE_TYPST ON CACHE BOOL "Build the required native Typst editor" FORCE)
+else()
+    set(VTEXTEDIT_ENABLE_TYPST OFF CACHE BOOL "Typst editor requires Qt 6" FORCE)
+endif()
 set(VTEXTEDIT_BUILD_DEMOS OFF CACHE BOOL "Disable vtextedit demo applications" FORCE)
 set(VTEXTEDIT_BUILD_TESTS ${VNOTE_BUILD_TESTS} CACHE BOOL "Build vtextedit tests with VNote tests" FORCE)
 # VNote uses the embedded catalog only, independent of user/system KDE data folders.
 set(QRC_SYNTAX ON CACHE BOOL "Embed VNote syntax definitions" FORCE)
 set(NO_STANDARD_PATHS ON CACHE BOOL "Use only VNote's built-in syntax catalog" FORCE)
 add_subdirectory(vtextedit)
+
+# cmark is pure C (its project only declares CXX for incidental tooling) and
+# uses no Qt at all, yet the root's global CMAKE_AUTOMOC/AUTORCC/AUTOUIC make
+# generate-time autogen look up the Qt tools IN CMARK'S SCOPE. Qt5's imported
+# tool targets (Qt5::moc, Qt5::rcc, ...) are directory-local to whichever
+# subdirectory first called find_package(Qt5), so on Qt5 builds this aborts
+# with "AUTOMOC/AUTORCC for target cmark: Could not find <tool> executable
+# target Qt5::<tool>". Qt6's tool targets are GLOBAL, which is why only Qt5
+# builds hit this. Nothing in cmark needs autogen -- skip it entirely.
+if(TARGET cmark)
+    set_target_properties(cmark PROPERTIES AUTOMOC OFF AUTORCC OFF AUTOUIC OFF)
+endif()
 
 # vxcore - VNote core library (notebook management, tags, search)
 # Disable building tests and CLI when used as a submodule

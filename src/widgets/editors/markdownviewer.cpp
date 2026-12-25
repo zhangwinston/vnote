@@ -8,7 +8,11 @@
 #include <QPointer>
 #include <QQuickWidget>
 #include <QQuickWindow>
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+#include <QWebEngineContextMenuData>
+#else
 #include <QWebEngineContextMenuRequest>
+#endif
 
 #include <cmath>
 #include <memory>
@@ -153,12 +157,20 @@ MarkdownViewerContextInfo MarkdownViewer::populateContextInfo() const {
       m_services.get<ConfigMgr2>()->getCoreConfig().getShortcut(CoreConfig::Shortcut::Export);
   info.copyAction = pageAction(QWebEnginePage::Copy);
   info.defaultCopyImageAction = pageAction(QWebEnginePage::CopyImageToClipboard);
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+  const auto data = page()->contextMenuData();
+  info.hasImage = data.mediaType() == QWebEngineContextMenuData::MediaTypeImage;
+  if (info.hasImage) {
+    info.imageUrl = data.mediaUrl();
+  }
+#else
   if (auto *req = lastContextMenuRequest()) {
     info.hasImage = req->mediaType() == QWebEngineContextMenuRequest::MediaTypeImage;
     if (info.hasImage) {
       info.imageUrl = req->mediaUrl();
     }
   }
+#endif
   return info;
 }
 

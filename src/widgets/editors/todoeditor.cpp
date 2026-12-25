@@ -3,6 +3,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QCalendarWidget>
+#include <QScreen>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -14,7 +15,9 @@
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QEnterEvent>
+#endif
 #include <QFileDialog>
 #include <QFontInfo>
 #include <QInputDialog>
@@ -48,6 +51,8 @@
 #include <QTextDocument>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QtMath>
+
 #include <cmath>
 #include <functional>
 
@@ -63,6 +68,7 @@
 #include <m3/qt/emoji_line_edit.h>
 #include <models/todomodels.h>
 #include <utils/clipboardutils.h>
+#include <utils/qtcompat.h>
 #include <vtextedit/vtextedit.h>
 #include <widgets/navigationmode.h>
 #include <widgets/plaintextedit.h>
@@ -156,8 +162,9 @@ public:
 protected:
   void mousePressEvent(QMouseEvent *p_event) override {
     m_suppressGroupRelease = false;
-    m_groupPress = p_event->button() == Qt::LeftButton &&
-                   indexAt(p_event->position().toPoint()).data(TodoListModel::GroupRole).toBool();
+    m_groupPress =
+        p_event->button() == Qt::LeftButton &&
+        indexAt(eventPosition(*p_event)).data(TodoListModel::GroupRole).toBool();
     QListView::mousePressEvent(p_event);
   }
 
@@ -181,7 +188,7 @@ protected:
   }
 
   void mouseMoveEvent(QMouseEvent *p_event) override {
-    setGroupCursor(indexAt(p_event->position().toPoint()));
+    setGroupCursor(indexAt(eventPosition(*p_event)));
     QListView::mouseMoveEvent(p_event);
   }
 
@@ -190,7 +197,13 @@ protected:
     const bool handled = QListView::viewportEvent(p_event);
     if (self) {
       if (p_event->type() == QEvent::Enter) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         setGroupCursor(indexAt(static_cast<QEnterEvent *>(p_event)->position().toPoint()));
+#else
+        // Qt 5's Enter event is a plain QEvent with no local position; sample
+        // the global cursor mapped into the viewport instead.
+        setGroupCursor(indexAt(viewport()->mapFromGlobal(QCursor::pos())));
+#endif
       } else if (p_event->type() == QEvent::Leave) {
         setGroupCursor({});
       }
@@ -289,7 +302,7 @@ protected:
 
 private:
   int groupDropRow(const QDropEvent *p_event) const {
-    const auto position = p_event->position().toPoint();
+    const auto position = eventPosition(*p_event);
     const auto index = indexAt(position);
     if (!index.data(TodoListModel::GroupRole).toBool() ||
         model()->canDropMimeData(p_event->mimeData(), p_event->dropAction(), -1, 0, index)) {
@@ -614,7 +627,7 @@ protected:
     }
   }
 
-  void enterEvent(QEnterEvent *p_event) override {
+  void enterEvent(EnterEventCompat *p_event) override {
     QCheckBox::enterEvent(p_event);
     update();
   }
@@ -729,7 +742,7 @@ protected:
           QApplication::clipboard()->supportsSelection() && !m_line->isReadOnly() &&
           m_line->isEnabled()) {
         if (containsLineBreak(QApplication::clipboard()->text(QClipboard::Selection))) {
-          m_line->setCursorPosition(m_line->cursorPositionAt(mouse->position().toPoint()));
+          m_line->setCursorPosition(m_line->cursorPositionAt(eventPosition(*mouse)));
           pasteSingleLine(m_line, QClipboard::Selection);
           mouse->accept();
           return true;
@@ -2109,7 +2122,9 @@ QVector<NavigationTarget> TodoEditor::getNavigationTargets() {
     }
     const QPointer<QAbstractButton> button(p_button);
     const auto rect = button->rect();
-    targets.append({button, rect, [current, button, rect]() {
+    // QPointer<QAbstractButton> -> QPointer<QWidget> converting construction is
+    // Qt 6 only; pass the pointer through data() for the aggregate init.
+    targets.append(NavigationTarget{button.data(), rect, [current, button, rect]() {
                       if (current() && button && button->isVisible() && button->isEnabled() &&
                           button->rect() == rect) {
                         button->click();
@@ -3504,7 +3519,13 @@ bool TodoEditor::eventFilter(QObject *p_object, QEvent *p_event) {
         taskMenu->objectName() == QLatin1String("todoTaskMenu") &&
         QApplication::activePopupWidget() == menu) {
       auto *key = static_cast<QKeyEvent *>(p_event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       const QKeySequence shortcut(key->keyCombination());
+#else
+      // QKeyEvent::keyCombination() is Qt 6; the key|modifiers int form is the
+      // Qt 5 idiom and must stay an int on both majors.
+      const QKeySequence shortcut(key->key() | key->modifiers());
+#endif
       for (auto *action : taskMenu->actions()) {
         if (action->shortcut().isEmpty() || action->shortcut() != shortcut) {
           continue;
@@ -3566,7 +3587,7 @@ bool TodoEditor::eventFilter(QObject *p_object, QEvent *p_event) {
     m_closeDetailsOnTaskClick =
         p_event->type() == QEvent::MouseButtonPress && mouse->button() == Qt::LeftButton &&
         m_detailsOpen &&
-        m_tasks->indexAt(mouse->position().toPoint()).data(TodoTaskModel::IdRole).toString() ==
+        m_tasks->indexAt(eventPosition(*mouse)).data(TodoTaskModel::IdRole).toString() ==
             m_detailsKey;
   }
   if (p_event->type() == QEvent::FocusOut && widget == m_typingField) {
@@ -3597,7 +3618,7 @@ bool TodoEditor::eventFilter(QObject *p_object, QEvent *p_event) {
         containsLineBreak(QApplication::clipboard()->text(QClipboard::Selection))) {
       const QPointer<TodoEditor> self(this);
       endTyping();
-      line->setCursorPosition(line->cursorPositionAt(mouse->position().toPoint()));
+      line->setCursorPosition(line->cursorPositionAt(eventPosition(*mouse)));
       pasteSingleLine(line, QClipboard::Selection);
       if (self) {
         endTyping();

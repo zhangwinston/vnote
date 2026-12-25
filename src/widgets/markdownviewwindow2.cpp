@@ -36,12 +36,15 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
+#include <functional>
 #include <QToolBar>
 #include <QToolButton>
 #include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QWebEngineLoadingInfo>
+#endif
 #include <QWebEngineProfile>
 #include <QWindow>
 
@@ -1567,12 +1570,15 @@ bool MarkdownViewWindow2::setupViewer() {
   if (m_protectedView) {
     auto *profiles = getServices().get<WebEngineProfileService>();
     auto *profile = m_protectedView->page.profile;
+    #ifdef VTEXTEDIT_ENABLE_TYPST
     adapterObj->setProtectedTypstAuthorization(m_protectedView->page.isAuthorized);
     adapterObj->setProtectedSyntaxContext(getBuffer(), m_protectedView->page.isAuthorized);
-    connect(profiles, &WebEngineProfileService::protectedProfileRevoked, adapterObj,
+    #ifdef VTEXTEDIT_ENABLE_TYPST
+  connect(profiles, &WebEngineProfileService::protectedProfileRevoked, adapterObj,
             [adapterObj, profile](QWebEngineProfile *p_profile) {
               if (p_profile == profile) {
                 adapterObj->revokeProtectedTypst();
+#endif // VTEXTEDIT_ENABLE_TYPST
                 adapterObj->revokeProtectedSyntax();
               }
             });
@@ -1750,7 +1756,8 @@ void MarkdownViewWindow2::connectViewerSignals() {
       showMessage(tr("Unable to prepare note for printing"));
     }
   });
-  connect(m_viewer->page(), &QWebEnginePage::loadingChanged, this,
+  #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    connect(m_viewer->page(), &QWebEnginePage::loadingChanged, this,
           [this, current](const QWebEngineLoadingInfo &p_info) {
             // Replacing a still-loading document stops the outgoing navigation.
             // Its late stop is not a failure of the incoming page.
@@ -2308,7 +2315,7 @@ bool MarkdownViewWindow2::outlineSourceWriterCurrent() const {
     VxCoreError error = VXCORE_OK;
     const auto raw = buffer.peekContentRaw(&error);
     const auto encoded = buffers->encodeContent(buffer.id(), text);
-    if (error != VXCORE_OK || raw != QByteArrayView(encoded)) {
+    if (error != VXCORE_OK || raw != QByteArrayViewCompat(encoded)) {
       return false;
     }
   }
@@ -4144,7 +4151,7 @@ void MarkdownViewWindow2::removeSessionHeadingSectionNumbers() {
     VxCoreError error = VXCORE_OK;
     const auto raw = buffer.peekContentRaw(&error);
     const auto encoded = bufferService->encodeContent(buffer.id(), writerText);
-    if (error != VXCORE_OK || raw != QByteArrayView(encoded)) {
+    if (error != VXCORE_OK || raw != QByteArrayViewCompat(encoded)) {
       unavailable();
       return;
     }

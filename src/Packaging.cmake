@@ -1,10 +1,13 @@
 # from: https://github.com/miurahr/cmake-qt-packaging-example
-find_package(Qt6 REQUIRED COMPONENTS Core)
+find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core)
 
 get_target_property(QMAKE_EXECUTABLE Qt::qmake IMPORTED_LOCATION)
 get_filename_component(QT_BIN_DIR "${QMAKE_EXECUTABLE}" DIRECTORY)
 execute_process(COMMAND ${QMAKE_EXECUTABLE} -query QT_VERSION
     OUTPUT_VARIABLE QT_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
+
+set(QT_TOOLS_DIR "${QT_BIN_DIR}/../../../Tools")
+cmake_path(NORMAL_PATH QT_TOOLS_DIR OUTPUT_VARIABLE QT_TOOLS_DIR)
 
 set(QT_PLUGINS_DIR "${QT_BIN_DIR}/../plugins")
 cmake_path(NORMAL_PATH QT_PLUGINS_DIR OUTPUT_VARIABLE QT_PLUGINS_DIR)
@@ -17,31 +20,37 @@ find_program(MACDEPLOYQT_EXECUTABLE macdeployqt HINTS "${QT_BIN_DIR}")
 find_program(MACDEPLOYQTFIX_EXECUTABLE macdeployqtfix.py HINTS "${QT_BIN_DIR}")
 find_package(Python)
 
-get_filename_component(VX_TYPST_QT_PREFIX "${QT_BIN_DIR}/.." ABSOLUTE)
-set(VX_TYPST_NOTICES_DIR "${CMAKE_CURRENT_BINARY_DIR}/typst-notices")
 # Attribution is a deployment prerequisite, not a configure or application-startup operation.
-add_custom_target(prepare_typst_notices
-    COMMAND "${Python_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/package/prepare-typst-notices.py"
-        --manifest "${PROJECT_SOURCE_DIR}/libs/vtextedit/tools/typst-backend/Cargo.toml"
-        --qt-prefix "${VX_TYPST_QT_PREFIX}"
-        --qt-version "${QT_VERSION}"
-        --output-dir "${VX_TYPST_NOTICES_DIR}"
-    BYPRODUCTS "${VX_TYPST_NOTICES_DIR}/LICENSE.typst-dependencies"
-               "${VX_TYPST_NOTICES_DIR}/LICENSE.vtextedit-typst"
-               "${VX_TYPST_NOTICES_DIR}/qtpdf-${QT_VERSION}.spdx.json"
-               "${VX_TYPST_NOTICES_DIR}/qtwebengine-chromium-pdf-${QT_VERSION}.spdx.json"
-    COMMENT "Preparing Typst and Qt PDF runtime attribution"
-    VERBATIM
-)
+# The native Typst backend (and its Qt PDF attribution) only exists when the
+# Typst editor is built; the Qt 5.15 / Windows 7 variant ships neither.
+if(VTEXTEDIT_ENABLE_TYPST)
+    get_filename_component(VX_TYPST_QT_PREFIX "${QT_BIN_DIR}/.." ABSOLUTE)
+    set(VX_TYPST_NOTICES_DIR "${CMAKE_CURRENT_BINARY_DIR}/typst-notices")
+    add_custom_target(prepare_typst_notices
+        COMMAND "${Python_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/package/prepare-typst-notices.py"
+            --manifest "${PROJECT_SOURCE_DIR}/libs/vtextedit/tools/typst-backend/Cargo.toml"
+            --qt-prefix "${VX_TYPST_QT_PREFIX}"
+            --qt-version "${QT_VERSION}"
+            --output-dir "${VX_TYPST_NOTICES_DIR}"
+        BYPRODUCTS "${VX_TYPST_NOTICES_DIR}/LICENSE.typst-dependencies"
+                   "${VX_TYPST_NOTICES_DIR}/LICENSE.vtextedit-typst"
+                   "${VX_TYPST_NOTICES_DIR}/qtpdf-${QT_VERSION}.spdx.json"
+                   "${VX_TYPST_NOTICES_DIR}/qtwebengine-chromium-pdf-${QT_VERSION}.spdx.json"
+        COMMENT "Preparing Typst and Qt PDF runtime attribution"
+        VERBATIM
+    )
+endif()
 
 function(windeployqt target)
     # Bundle Library Files
     string(TOUPPER ${CMAKE_BUILD_TYPE} CMAKE_BUILD_TYPE_UPPER)
 
-    if(CMAKE_BUILD_TYPE_UPPER STREQUAL "DEBUG")
-        set(WINDEPLOYQT_ARGS --debug)
-    else()
-        set(WINDEPLOYQT_ARGS --release)
+    if ((QT_DEFAULT_MAJOR_VERSION GREATER 5))
+        if(CMAKE_BUILD_TYPE_UPPER STREQUAL "DEBUG")
+            set(WINDEPLOYQT_ARGS --debug)
+        else()
+            set(WINDEPLOYQT_ARGS --release)
+        endif()
     endif()
 
     set(UPDATER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/win-updater")
@@ -89,7 +98,10 @@ function(windeployqt target)
         DEPENDS vnote lrelease
     )
 
-    add_dependencies(deploy vnote-cli prepare_win_updater vnote_typst_runtime prepare_typst_notices)
+    add_dependencies(deploy prepare_win_updater)
+    if(VTEXTEDIT_ENABLE_TYPST)
+        add_dependencies(deploy vnote_typst_runtime prepare_typst_notices)
+    endif()
     add_dependencies(pack deploy)
 
     install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/winqt/" DESTINATION "${CMAKE_INSTALL_BINDIR}" OPTIONAL)
@@ -99,10 +111,114 @@ function(windeployqt target)
         "${UPDATER_OUTPUT_DIR}/LICENSE.minisign"
         DESTINATION "${CMAKE_INSTALL_BINDIR}/updater"
     )
-    install(DIRECTORY "${VX_TYPST_NOTICES_DIR}/"
-        DESTINATION "${CMAKE_INSTALL_BINDIR}/licenses/typst")
+    if(VTEXTEDIT_ENABLE_TYPST)
+        install(DIRECTORY "${VX_TYPST_NOTICES_DIR}/"
+            DESTINATION "${CMAKE_INSTALL_BINDIR}/licenses/typst")
+    endif()
 
-    # Qt uses the native Schannel TLS backend; no OpenSSL DLLs are bundled.
+    # Qt's own tools_openssl_x64 package (OpenSSL 1.1.1, installing to
+    # Tools/OpenSSL/Win_x64/bin -- exactly what this globs for) has been DELISTED
+    # from download.qt.io; the desktop repo now offers only tools_opensslv3_x64 /
+    # tools_opensslv3_src. This glob therefore resolves to nothing on BOTH matrix
+    # rows today. Do NOT repoint it at Tools/OpenSSLv3: the pinned Qt 5.15.2
+    # open-source Windows build dlopens the literal names libssl-1_1-x64 /
+    # libcrypto-1_1-x64 and cannot load OpenSSL 3, and Qt 6 does not need OpenSSL
+    # at all (it falls back to its Schannel TLS backend by design). The Qt 5
+    # DLLs come from OPENSSL_EXTRA_LIB_DIR instead -- see .github/workflows/ci-win.yml,
+    # which builds OpenSSL 1.1.1w from source for that variant.
+    set(OPENSSL_ROOT_DIR "${QT_TOOLS_DIR}/OpenSSL/Win_x64" CACHE STRING "OpenSSL dir")
+    file(GLOB OPENSSL_LIBS_FILES "${OPENSSL_ROOT_DIR}/bin/lib*.dll")
+    cmake_path(NORMAL_PATH OPENSSL_LIBS_FILES OUTPUT_VARIABLE OPENSSL_LIBS_FILES)
+    install(FILES ${OPENSSL_LIBS_FILES} DESTINATION "${CMAKE_INSTALL_BINDIR}" OPTIONAL)
+
+    message(STATUS "OpenSSLExtraLIBDIR:${OPENSSL_EXTRA_LIB_DIR}")
+    file(GLOB OPENSSL_EXTRA_LIB_FILES "${OPENSSL_EXTRA_LIB_DIR}/lib*.dll")
+    cmake_path(NORMAL_PATH OPENSSL_EXTRA_LIB_FILES OUTPUT_VARIABLE OPENSSL_EXTRA_LIB_FILES)
+    message(STATUS "OpenSSLExtraLibFiles:${OPENSSL_EXTRA_LIB_FILES}")
+    install(FILES ${OPENSSL_EXTRA_LIB_FILES} DESTINATION "${CMAKE_INSTALL_BINDIR}" OPTIONAL)
+
+    # Both install() calls above are OPTIONAL, so an empty or broken glob is a
+    # SILENT no-op: the build stays green and the package ships with no working
+    # TLS. That is exactly how 4.4.2's Windows 7 variant shipped.
+    #
+    # Collect what those two globs will actually install, so the checks below key
+    # off the real install list rather than re-deriving it.
+    set(_vx_found_ssl "")
+    foreach(_f IN LISTS OPENSSL_LIBS_FILES OPENSSL_EXTRA_LIB_FILES)
+        get_filename_component(_n "${_f}" NAME)
+        list(APPEND _vx_found_ssl "${_n}")
+    endforeach()
+
+    # The licence obligation follows the BINARIES, not the architecture. The two
+    # globs above are gated by neither Qt major nor word size, so keying this off
+    # the -x64 names would let a 32-bit Qt 5 build (libssl-1_1.dll) or a Qt 6
+    # build pointed at an OpenSSL dir ship the DLLs with no notice -- reopening
+    # the very 4.4.2 gap this exists to close. OpenSSL 1.1.1's dual
+    # OpenSSL/SSLeay licence requires reproducing the notice with binary
+    # redistribution, so a missing notice is FATAL rather than OPTIONAL.
+    if(WIN32 AND _vx_found_ssl)
+        if(NOT OPENSSL_LICENSE_FILE)
+            message(FATAL_ERROR
+                "This package ships OpenSSL (${_vx_found_ssl}), whose licence requires the "
+                "notice to be redistributed with the binaries. Point -DOPENSSL_LICENSE_FILE= "
+                "at the OpenSSL source tree's LICENSE file.")
+        endif()
+        if(NOT EXISTS "${OPENSSL_LICENSE_FILE}")
+            message(FATAL_ERROR
+                "OPENSSL_LICENSE_FILE=${OPENSSL_LICENSE_FILE} does not exist.")
+        endif()
+        # LICENSE.OpenSSL lands at the package root, which package/prune-package.cmake
+        # (bin/, include/, lib/, mkspecs/, cmark.exe) and the "no stray executable"
+        # gate (*.exe only) both leave alone.
+        install(FILES "${OPENSSL_LICENSE_FILE}" DESTINATION "${CMAKE_INSTALL_BINDIR}"
+                RENAME "LICENSE.OpenSSL")
+    endif()
+
+    # Qt 5 on Windows has no Schannel fallback, so the packaged build MUST carry
+    # the EXACT pair by name rather than merely "some lib*.dll".
+    #
+    # Default ON so CI is safe by default and a future workflow edit cannot
+    # silently drop the gate; a contributor building Qt 5 locally without OpenSSL
+    # opts out explicitly with -DVNOTE_REQUIRE_BUNDLED_OPENSSL=OFF. This runs at
+    # CONFIGURE time (Packaging.cmake is included unconditionally), so without the
+    # opt-out it would also block plain local builds that never package.
+    #
+    # The -x64 suffix is architecture-specific, hence the CMAKE_SIZEOF_VOID_P
+    # guard: a 32-bit Qt 5 build produces libssl-1_1.dll / libcrypto-1_1.dll and
+    # must not be killed by an error demanding names it can never produce. CI
+    # only builds x64, so no 32-bit branch is provided -- but this check does not
+    # claim jurisdiction over it either.
+    #
+    # IN_LIST needs CMP0057 NEW, already supplied by cmake_minimum_required(3.20).
+    option(VNOTE_REQUIRE_BUNDLED_OPENSSL
+           "Fail configuration when a Qt 5 Windows x64 build would ship without OpenSSL" ON)
+    if(WIN32 AND (QT_DEFAULT_MAJOR_VERSION EQUAL 5) AND (CMAKE_SIZEOF_VOID_P EQUAL 8))
+        if(VNOTE_REQUIRE_BUNDLED_OPENSSL)
+            foreach(_need IN ITEMS libssl-1_1-x64.dll libcrypto-1_1-x64.dll)
+                if(NOT _need IN_LIST _vx_found_ssl)
+                    message(FATAL_ERROR
+                        "Qt 5 on Windows has no Schannel TLS backend and MUST ship ${_need}. "
+                        "OPENSSL_ROOT_DIR=${OPENSSL_ROOT_DIR} "
+                        "OPENSSL_EXTRA_LIB_DIR=${OPENSSL_EXTRA_LIB_DIR} yielded: ${_vx_found_ssl}. "
+                        "Pass -DVNOTE_REQUIRE_BUNDLED_OPENSSL=OFF for a local build that does "
+                        "not need working HTTPS.")
+                endif()
+            endforeach()
+        else()
+            message(WARNING
+                "VNOTE_REQUIRE_BUNDLED_OPENSSL=OFF: this Qt 5 Windows build may ship without "
+                "OpenSSL, in which case HTTPS (update check, image hosting) will not work.")
+        endif()
+    endif()
+
+    # Bundle the UCRT only for the Qt 5 / Windows 7 variant: its target systems
+    # have no in-box UCRT, and the fatal assertion below proves the redist was
+    # actually resolved. On Windows 10+ (the win64 variant) the UCRT apisets are
+    # OS components, so shipping them is wrong -- CI's Qt6 composition gate
+    # rejects any api-ms-win-*.dll / ucrtbase.dll found in that package.
+    if(QT_DEFAULT_MAJOR_VERSION EQUAL 5)
+        set(CMAKE_INSTALL_UCRT_LIBRARIES TRUE)
+    endif()
 
     # NOTE: CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION is pinned in the top-level
     # CMakeLists.txt, before add_subdirectory(libs). It has to be set there
@@ -115,9 +231,36 @@ function(windeployqt target)
     # folder under a "MSVC_REDIST_DIR-NOTFOUND" path, and emits a noisy "system
     # runtime library file does not exist" warning for every CRT DLL while
     # bundling nothing. Silence those warnings; the module still resolves the
-    # MFC pieces and, on a toolset it DOES understand, the VC CRT.
+    # UCRT / MFC pieces and, on a toolset it DOES understand, the VC CRT.
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_NO_WARNINGS TRUE)
     include(InstallRequiredSystemLibraries)
+
+    # Because the warnings above are suppressed, a failure to resolve the UCRT
+    # redist is SILENT here. On the Qt 5 / Windows 7 variant that is not cosmetic:
+    # OpenSSL imports ucrtbase + the api-ms-win-crt-* apisets, which are OS
+    # components on Windows 10+ but must be BUNDLED for Windows 7. Without this
+    # assertion the omission would only surface in CI's post-extraction
+    # dependency check -- at the last gate of a ~1 h release build, as a list of
+    # missing apiset names that points nowhere near the real cause.
+    if(WIN32 AND (QT_DEFAULT_MAJOR_VERSION EQUAL 5) AND (CMAKE_SIZEOF_VOID_P EQUAL 8)
+       AND VNOTE_REQUIRE_BUNDLED_OPENSSL)
+        set(_vx_have_ucrt FALSE)
+        foreach(_f IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+            get_filename_component(_n "${_f}" NAME)
+            if(_n MATCHES "^(ucrtbase\\.dll|api-ms-win-crt-.*\\.dll)$")
+                set(_vx_have_ucrt TRUE)
+                break()
+            endif()
+        endforeach()
+        if(NOT _vx_have_ucrt)
+            message(FATAL_ERROR
+                "InstallRequiredSystemLibraries resolved no UCRT redistributable "
+                "(CMAKE_INSTALL_UCRT_LIBRARIES is TRUE, but CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS "
+                "contains no ucrtbase.dll / api-ms-win-crt-*.dll). The Windows 7 package must "
+                "bundle it: OpenSSL and vnote.exe both import those apisets, and Windows 7 has "
+                "no in-box UCRT. Install the Windows SDK's UCRT redist on the build machine.")
+        endif()
+    endif()
 
     # Fallback ONLY when the module failed to resolve the VC C runtime (unknown
     # toolset): locate the real "Microsoft.VC*.CRT" redist folder from the
@@ -186,8 +329,12 @@ add_custom_target(pack
                   COMMAND ${CMAKE_CPACK_COMMAND} "--config" "${CMAKE_BINARY_DIR}/BundleConfig.cmake" "--verbose"
                   COMMENT "Running CPACK. Please wait..."
                   DEPENDS vnote)
-# CPack installs cmark's CLI before Windows package pruning removes it.
-add_dependencies(pack vnote-cli lrelease cmark_exe vnote_typst_runtime prepare_typst_notices)
+# CPack installs the upstream CLI before Windows package pruning removes it.
+set(VX_PACK_DEPS lrelease cmark_exe)
+if(VTEXTEDIT_ENABLE_TYPST)
+    list(APPEND VX_PACK_DEPS vnote_typst_runtime prepare_typst_notices)
+endif()
+add_dependencies(pack ${VX_PACK_DEPS})
 
 set(CPACK_GENERATOR)
 
@@ -206,8 +353,10 @@ if(WIN32)
     # only: a plain `cmake --install` is untouched.
     set(CPACK_PRE_BUILD_SCRIPTS "${PROJECT_SOURCE_DIR}/package/prune-package.cmake")
 
-    # ARM64 ships only the ZIP.
-    if(NOT VNOTE_WINDOWS_ARCH MATCHES "^(arm64|aarch64)")
+    # ARM64 ships only the ZIP. The fork's Qt 5.15 / Windows 7 leg also ships
+    # ZIP only: it has no WiX installer leg (ci-win.yml "Archive Installer"
+    # is gated `matrix.config.qt_major == 6 && matrix.config.machine == 'Amd64'`).
+    if((QT_DEFAULT_MAJOR_VERSION GREATER 5) AND NOT VNOTE_WINDOWS_ARCH MATCHES "^(arm64|aarch64)")
         list(APPEND CPACK_GENERATOR WIX)
         message(STATUS "Package generation - Windows - WiX")
     endif()
@@ -230,12 +379,10 @@ function(run_checked)
 endfunction()
 set(app "$<TARGET_BUNDLE_DIR:vnote>")
 set(executable "$<TARGET_FILE:vnote>")
-set(cli "$<TARGET_FILE_DIR:vnote>/$<TARGET_FILE_NAME:vnote-cli>")
 set(frameworks "${app}/Contents/Frameworks")
 set(editor "${frameworks}/$<TARGET_SONAME_FILE_NAME:VTextEdit>")
 set(native "${frameworks}/$<TARGET_FILE_NAME:VTextEditTypst>")
 file(MAKE_DIRECTORY "${frameworks}")
-run_checked("@CMAKE_COMMAND@" -E copy_if_different "$<TARGET_FILE:vnote-cli>" "${cli}")
 run_checked("@CMAKE_COMMAND@" -E copy_if_different "$<TARGET_FILE:VTextEdit>" "${editor}")
 run_checked("@CMAKE_COMMAND@" -E copy_if_different "$<TARGET_FILE:VTextEditTypst>" "${native}")
 run_checked(/usr/bin/install_name_tool -id "@rpath/$<TARGET_SONAME_FILE_NAME:VTextEdit>" "${editor}")
@@ -257,8 +404,8 @@ foreach(binary IN ITEMS "${executable}" "${editor}")
         endif()
     endforeach()
 endforeach()
-run_checked("@MACDEPLOYQT_EXECUTABLE@" "${app}" "-executable=${cli}" -always-overwrite -verbose=1)
-foreach(binary IN ITEMS "${executable}" "${cli}" "${editor}" "${native}")
+run_checked("@MACDEPLOYQT_EXECUTABLE@" "${app}" -always-overwrite -verbose=1)
+foreach(binary IN ITEMS "${executable}" "${editor}" "${native}")
     execute_process(COMMAND /usr/bin/otool -arch all -l "${binary}"
         OUTPUT_VARIABLE commands RESULT_VARIABLE result)
     if(NOT result STREQUAL "0")
@@ -276,8 +423,7 @@ foreach(binary IN ITEMS "${executable}" "${cli}" "${editor}" "${native}")
 endforeach()
 execute_process(COMMAND /usr/bin/otool -arch all -L "${editor}"
     OUTPUT_VARIABLE linked RESULT_VARIABLE result)
-# macdeployqt may rewrite the editor's sibling dependency to @loader_path.
-if(NOT result STREQUAL "0" OR NOT linked MATCHES "[ \t]@(rpath|loader_path)/libvtextedit_typst\\.1\\.dylib[ \t]+\\(")
+if(NOT result STREQUAL "0" OR NOT linked MATCHES "@rpath/libvtextedit_typst\\.1\\.dylib")
     message(FATAL_ERROR "Packaged VTextEdit does not link the bundled Typst ABI: ${linked}")
 endif()
 ]=])
@@ -300,7 +446,6 @@ endif()
         COMMENT "Deploying resources and native libraries into ${VX_BUNDLE_CONTENTS_DIR}"
         DEPENDS vnote lrelease vnote_typst_runtime prepare_typst_notices
     )
-    add_dependencies(deploy vnote-cli)
     add_dependencies(pack deploy)
 
     message(STATUS "MACDeployQtExecutable: ${MACDEPLOYQT_EXECUTABLE}")
@@ -313,8 +458,15 @@ endif()
         include(InstallRequiredSystemLibraries)
     endif()
 else()
-    install(DIRECTORY "${VX_TYPST_NOTICES_DIR}/"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/vnote/typst")
+    # VX_TYPST_NOTICES_DIR is only defined when the Typst backend is built.
+    # With the variable empty, "${VX_TYPST_NOTICES_DIR}/" degenerates to "/"
+    # and CPack starts staging the whole filesystem root into
+    # licenses/vnote/typst (seen as copies of /proc on the Qt 5.15 AppImage
+    # leg). The Qt 5.15 / Windows 7 variant ships neither backend nor notices.
+    if(VTEXTEDIT_ENABLE_TYPST)
+        install(DIRECTORY "${VX_TYPST_NOTICES_DIR}/"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/vnote/typst")
+    endif()
     message(STATUS "LinuxDeployExecutable: ${LINUXDEPLOY_EXECUTABLE}")
     if(LINUXDEPLOY_EXECUTABLE)
         message(STATUS "Package generation - Linux - AppImage")
@@ -322,6 +474,25 @@ else()
         list(APPEND CPACK_GENERATOR External)
         set(VX_APPIMAGE_DEST_DIR "${CPACK_PACKAGE_DIRECTORY}/_CPack_Packages/Linux/External/AppImage")
         set(VX_APPIMAGE_DESKTOP_FILE "${VX_APPIMAGE_DEST_DIR}${CMAKE_INSTALL_PREFIX}/share/applications/vnote.desktop")
+        # linuxdeploy aborts when a -l path is missing or its own dependencies
+        # cannot be resolved. The OpenSSL 3 pair lives in /usr/local/lib64 only
+        # on CI images that build it from source; append it only when present
+        # so other toolchains (e.g. EL8's distro Qt 5.15 + system OpenSSL 1.1)
+        # can run `pack` too. The GTK3 platform theme plugin ships with many Qt
+        # builds (including EL8's), but bundling it also requires GTK3 itself:
+        # opt out with VNOTE_DEPLOY_GTK3_THEME=OFF on toolchains without it.
+        option(VNOTE_DEPLOY_GTK3_THEME
+               "Let linuxdeploy bundle the GTK3 Qt platform theme into the AppImage" ON)
+        set(VX_EXTRA_DEPLOY_LIBS "")
+        if(VNOTE_DEPLOY_GTK3_THEME AND EXISTS "${QT_PLUGINS_DIR}/platformthemes/libqgtk3.so")
+            string(APPEND VX_EXTRA_DEPLOY_LIBS " -l ${QT_PLUGINS_DIR}/platformthemes/libqgtk3.so")
+        endif()
+        if(EXISTS "/usr/local/lib64/libcrypto.so.3")
+            string(APPEND VX_EXTRA_DEPLOY_LIBS " -l /usr/local/lib64/libcrypto.so.3")
+        endif()
+        if(EXISTS "/usr/local/lib64/libssl.so.3")
+            string(APPEND VX_EXTRA_DEPLOY_LIBS " -l /usr/local/lib64/libssl.so.3")
+        endif()
         configure_file(${CMAKE_CURRENT_LIST_DIR}/CPackLinuxDeployQt.cmake.in "${CMAKE_BINARY_DIR}/CPackExternal.cmake" @ONLY)
         set(CPACK_EXTERNAL_PACKAGE_SCRIPT "${CMAKE_BINARY_DIR}/CPackExternal.cmake")
     endif()
