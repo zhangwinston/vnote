@@ -18,6 +18,7 @@
 #include <core/servicelocator.h>
 #include <gui/services/themeservice.h>
 #include <gui/utils/imageutils.h>
+#include <utils/qtcompat.h>
 #include <utils/sectionnumberutils.h>
 
 using namespace vnotex;
@@ -42,7 +43,9 @@ MarkdownViewerAdapter::MarkdownViewerAdapter(ServiceLocator &p_services, QObject
 }
 
 MarkdownViewerAdapter::~MarkdownViewerAdapter() {
+#ifdef VTEXTEDIT_ENABLE_TYPST
   m_retiringTypst = true;
+#endif
   delete m_codeHighlightController;
 }
 
@@ -59,11 +62,14 @@ void MarkdownViewerAdapter::setProtectedView(bool p_protected) {
   m_codeHighlightController->setProtectedView(p_protected);
   if (!guard)
     return;
+#ifdef VTEXTEDIT_ENABLE_TYPST
   revokeProtectedTypst();
+#endif
   if (guard)
     retireSavedContent();
 }
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 void MarkdownViewerAdapter::setProtectedTypstAuthorization(std::function<bool()> p_authorize) {
   if (!m_protectedView || m_retiringTypst) {
     return;
@@ -84,6 +90,7 @@ void MarkdownViewerAdapter::revokeProtectedTypst() {
     m_retiringTypst = retiring;
   }
 }
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 void MarkdownViewerAdapter::initializeSyntaxHighlighting() {
   auto *themes = m_services ? m_services->get<ThemeService>() : nullptr;
@@ -717,11 +724,13 @@ void MarkdownViewerAdapter::renderGraph(quint64 p_id, quint64 p_index, const QSt
   }
 }
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 void MarkdownViewerAdapter::renderTypstMath(const QString &p_id, const QString &p_scope,
                                             const QString &p_source, bool p_display,
                                             const QString &p_foreground) {
   enqueueTypst(p_id, p_scope, p_source, p_display, p_foreground, false);
 }
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 void MarkdownViewerAdapter::toggleTaskListItem(const QString &p_generation, int p_lineNumber,
                                                bool p_checked) {

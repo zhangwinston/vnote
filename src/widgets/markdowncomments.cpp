@@ -4,6 +4,8 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
+
+#include <utils/qtcompat.h>
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolBar>
@@ -98,8 +100,15 @@ void MarkdownComments::addTool(QToolBar *p_toolbar) {
   connect(theme, &ThemeService::themeChanged, this, refreshSwatches);
   connect(m_tools, &PdfAnnotationToolBar::colorPicked, this,
           [this](const QString &, const QString &color) { m_color = color; });
+// QAction::visibleChanged is Qt 6; Qt 5's QAction::changed() fires for the
+// same visibility update.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   connect(m_highlight, &QAction::visibleChanged, this,
           [this]() { m_separator->setVisible(m_highlight->isVisible()); });
+#else
+  connect(m_highlight, &QAction::changed, this,
+          [this]() { m_separator->setVisible(m_highlight->isVisible()); });
+#endif
   connect(m_highlight, &QAction::toggled, this, [this](bool armed) {
     if (armed) {
       qApp->installEventFilter(this);
@@ -443,7 +452,7 @@ bool MarkdownComments::eventFilter(QObject *p_object, QEvent *p_event) {
         }
       });
     } else if (!edit->textCursor().hasSelection()) {
-      const auto point = static_cast<QMouseEvent *>(p_event)->position().toPoint();
+      const auto point = vnotex::eventPosition(*static_cast<QMouseEvent *>(p_event));
       const int pos = edit->cursorForPosition(point).position() - m_bom;
       for (const auto &comment : m_session->getComments().m_comments) {
         if (attached(comment) && MarkdownRangeAnchor::start(comment.m_anchor) <= pos &&

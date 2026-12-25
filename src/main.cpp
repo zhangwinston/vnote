@@ -72,7 +72,9 @@
 #include <utils/autostartutils.h>
 #include <utils/docsutils.h>
 #include <vtextedit/spellchecker.h>
+#ifdef VTEXTEDIT_ENABLE_TYPST
 #include <vtextedit/typstruntime.h>
+#endif
 #include <vxcore/vxcore.h>
 #include <widgets/editors/markdownviewerpool.h>
 #include <widgets/editors/markdownwebjobhost.h>
@@ -604,8 +606,7 @@ int main(int argc, char *argv[]) {
     serviceLocator.registerService<TagService>(&tagService);
     serviceLocator.registerService<SnippetCoreService>(&snippetCoreService);
     qInfo() << "Services registered (including HookManager)";
-
-    // Wire HookManager to NotebookCoreService for firing node operation hooks.
+Wire HookManager to NotebookCoreService for firing node operation hooks.
     notebookService.setHookManager(&hookManager);
 
     // T6 (notebook-explorer-drag-reorder): wire the SAME NotebookIoGate that
@@ -783,9 +784,11 @@ int main(int argc, char *argv[]) {
     startup.checkpoint("theme");
 
     // Outlives every editor and accepted-close image scan; native calls drain on teardown.
+#ifdef VTEXTEDIT_ENABLE_TYPST
     vte::TypstRuntime typstRuntime;
     serviceLocator.registerService<vte::TypstRuntime>(&typstRuntime);
     startup.checkpoint("typst_runtime");
+#endif
 
     // Shared QtWebEngine profile with a disk HTTP cache. Declared here (before MainWindow2) so
     // that stack destruction tears the window - and every page using this profile - down first.
@@ -841,18 +844,20 @@ int main(int argc, char *argv[]) {
                    .arg(ConfigMgr2::c_appName, app.applicationVersion(),
                         QDateTime::currentDateTime().toString(), QSysInfo::productType());
 
-    qInfo() << "OpenSSL build version:" << QSslSocket::sslLibraryBuildVersionString()
-            << "link version:" << QSslSocket::sslLibraryVersionString();
-
-    if (QSslSocket::sslLibraryBuildVersionNumber() != QSslSocket::sslLibraryVersionNumber()) {
-      qWarning() << "versions of the built and linked OpenSSL mismatch, network may not work";
-    }
-
     // Without this, a failed TLS backend is invisible until the user clicks
     // "Check for Updates" or uploads an image and gets a raw Qt error string.
+    // main.cpp is shared by Windows Qt 5, Windows Qt 6, Linux and macOS, so the
+    // DLL-specific remediation is guarded: only Qt 5 on Windows loads OpenSSL
+    // DLLs from beside vnote.exe (Qt 6 falls back to Schannel).
     if (!QSslSocket::supportsSsl()) {
+#if defined(Q_OS_WIN) && (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+      qCritical() << "TLS is unavailable: OpenSSL could not be loaded. HTTPS features "
+                     "(update check, image hosting) will not work. Expected "
+                     "libssl-1_1-x64.dll / libcrypto-1_1-x64.dll next to vnote.exe.";
+#else
       qCritical() << "TLS is unavailable: no working QSslSocket backend. HTTPS features "
                      "(update check, image hosting) will not work.";
+#endif
     }
 
     DocsUtils::setLocale(uiLocale);
@@ -1022,7 +1027,9 @@ int main(int argc, char *argv[]) {
       qCritical() << "failed to start the replacement process at" << restartExePath;
     }
 
-    return 0;
+    // Must use exit() in Linux to quit the parent process in Qt 5.12.
+    // Thanks to @ygcaicn.
+    exit(0);
   }
 
   return ret;

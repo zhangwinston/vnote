@@ -15,8 +15,10 @@
 
 #include <memory>
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 #include <vtextedit/typstcompiler.h>
 #include <vtextedit/typstruntime.h>
+#endif
 
 #include <core/error.h>
 #include <core/hookevents.h>
@@ -34,6 +36,7 @@
 #include <utils/pathutils.h>
 #include <vxcore/notebook_json_keys.h>
 #include <widgets/locationinputsearchhelper.h>
+#include <utils/qtcompat.h>
 using namespace vnotex;
 
 namespace {
@@ -87,7 +90,7 @@ bool validateNoteDestinationSafe(const QString &p_rootFolder, const QString &p_n
   for (int i = 0; i < segments.size(); ++i) {
     currentPath = QDir(currentPath).filePath(segments.at(i));
     const QFileInfo fi(currentPath);
-    if (fi.isSymbolicLink() || fi.isJunction()) {
+    if (fi.isSymbolicLink() || vnotex::fileInfoIsJunction(fi)) {
       return false;
     }
 
@@ -117,7 +120,8 @@ bool isFolderEmptyOnDisk(const QString &p_absFolder, bool p_isBundled) {
     return false;
   }
   const QFileInfo dirInfo(p_absFolder);
-  if (!dirInfo.exists() || !dirInfo.isDir() || dirInfo.isSymbolicLink() || dirInfo.isJunction()) {
+  if (!dirInfo.exists() || !dirInfo.isDir() || dirInfo.isSymbolicLink() ||
+      vnotex::fileInfoIsJunction(dirInfo)) {
     return false;
   }
   const QDir dir(p_absFolder);
@@ -125,7 +129,7 @@ bool isFolderEmptyOnDisk(const QString &p_absFolder, bool p_isBundled) {
       dir.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
   for (const QFileInfo &entry : entries) {
     if (p_isBundled && entry.fileName() == QLatin1String("vx.json") && entry.isFile() &&
-        !entry.isSymbolicLink() && !entry.isJunction()) {
+        !entry.isSymbolicLink() && !vnotex::fileInfoIsJunction(entry)) {
       continue;
     }
     return false;
@@ -190,7 +194,8 @@ QString findFirstNonExistentFolderPrefix(NotebookCoreService *p_nbSvc, const QSt
     const QString absPath =
         p_rootFolder.isEmpty() ? QString() : QDir(p_rootFolder).filePath(prefix);
     const QFileInfo fi(absPath);
-    if (info.isEmpty() && (!fi.exists() && !fi.isSymbolicLink() && !fi.isJunction())) {
+    if (info.isEmpty() &&
+        (!fi.exists() && !fi.isSymbolicLink() && !vnotex::fileInfoIsJunction(fi))) {
       return prefix;
     }
   }
@@ -220,7 +225,9 @@ LocationInputSearchController::LocationInputSearchController(QObject *p_parent)
 
 LocationInputSearchController::~LocationInputSearchController() {
   cancelPendingSearch();
+#ifdef VTEXTEDIT_ENABLE_TYPST
   m_typstCompiler.reset();
+#endif
   disconnect(m_searchFinishedConn);
   disconnect(m_searchFailedConn);
   disconnect(m_searchCancelledConn);
@@ -1936,6 +1943,7 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
   const QString cacheKey = p_job.source.cacheKey;
 
   if (p_job.source.format == FileOutlineExtractor::Format::Typst) {
+#ifdef VTEXTEDIT_ENABLE_TYPST
     auto *runtime = m_services ? m_services->get<vte::TypstRuntime>() : nullptr;
     if (!runtime || !runtime->isAvailable()) {
       onHeadingJobFinished(requestId, cacheKey, {}, {}, tr("Typst runtime is unavailable"));
@@ -1972,7 +1980,9 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
     const QPointer<LocationInputSearchController> guard(this);
     const QString projectRoot = p_job.source.typstProjectRoot;
     const bool memoryOnly = p_job.source.typstMemoryOnly;
-    connect(
+    // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
+    // self-disconnects on first delivery the same way on Qt 5.
+    vnotex::connectSingleShot(
         m_typstCompiler.get(), &vte::TypstCompiler::finished, this,
         [guard, requestId, cacheKey, projectRoot,
          memoryOnly](const vte::TypstCompiler::Result &p_result) {
@@ -2012,8 +2022,7 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
           }
           guard->onHeadingJobFinished(requestId, cacheKey, std::move(items), std::move(depStamps),
                                       QString());
-        },
-        Qt::SingleShotConnection);
+        });
 
     if (!m_typstCompiler->compileHeadings(sourceText)) {
       m_typstCompiler.reset();
@@ -2021,6 +2030,12 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
                            tr("Failed to start Typst outline compile"));
     }
     return;
+#else
+    // The Typst editor is not built on Qt 5 (.typst notes open via the system
+    // default application), so there are no headings to offer.
+    onHeadingJobFinished(requestId, cacheKey, {}, {}, QString());
+    return;
+#endif
   }
 
   // Markdown / MindMap: immutable worker inputs + self-cleaning QFutureWatcher.
@@ -2032,17 +2047,18 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
 
   auto *watcher = new QFutureWatcher<SyncOutlineJobResult>();
   const QPointer<LocationInputSearchController> guard(this);
-  connect(
+  // takeResult + SingleShotConnection are Qt 6 only; the qtcompat helpers
+  // provide the same single-delivery + non-blocking result semantics on Qt 5.
+  vnotex::connectSingleShot(
       watcher, &QFutureWatcher<SyncOutlineJobResult>::finished, watcher,
       [watcher, guard, requestId, cacheKey]() {
-        auto output = watcher->future().takeResult();
+        auto output = vnotex::futureTakeResult(watcher->future());
         watcher->deleteLater();
         if (guard) {
           guard->onHeadingJobFinished(requestId, cacheKey, std::move(output.items), {},
                                       output.error);
         }
-      },
-      Qt::SingleShotConnection);
+      });
 
   watcher->setFuture(QtConcurrent::run([format, filePath, utf8Bytes, hasBytes, worker]() {
     SyncOutlineJobResult res;

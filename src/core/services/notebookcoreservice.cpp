@@ -1,6 +1,5 @@
 #include "notebookcoreservice.h"
 
-#include <QByteArrayView>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -27,6 +26,7 @@
 #include <core/services/notelinkservice.h>
 #include <core/services/noteoperationservice.h>
 #include <core/services/synclog.h>
+#include <utils/qtcompat.h>
 #include <vxcore/notebook_json_keys.h>
 
 using namespace vnotex;
@@ -1509,8 +1509,8 @@ FolderListing NotebookCoreService::folderListingFromView(const VxCoreFolderListi
       value.m_existsKnown = entry.exists_known != 0;
       value.m_exists = entry.exists != 0;
       if (entry.metadata_json.size) {
-        value.m_metadata = QJsonValue::fromJson(QByteArrayView(
-            entry.metadata_json.data, static_cast<qsizetype>(entry.metadata_json.size)));
+        value.m_metadata = jsonValueFromUtf8(
+            entry.metadata_json.data, static_cast<qsizetype>(entry.metadata_json.size));
       }
       value.m_tags.reserve(static_cast<qsizetype>(entry.tag_count));
       for (size_t j = 0; j < entry.tag_count; ++j) {
@@ -1949,10 +1949,11 @@ NoteOperationResult NotebookCoreService::createFileWithContent(
       if (external && p_assets) {
         const QFileInfo assets(
             NoteArchiveAssets::folder(*this, {{}, candidate.absoluteFilePath()}));
-        if (assets.exists() || assets.isSymbolicLink() || assets.isJunction())
+        if (assets.exists() || fileInfoIsSymbolicLink(assets) || fileInfoIsJunction(assets))
           continue;
       }
-      if (!candidate.exists() && !candidate.isSymbolicLink() && !candidate.isJunction())
+      if (!candidate.exists() && !fileInfoIsSymbolicLink(candidate) &&
+          !fileInfoIsJunction(candidate))
         return name;
     }
     return QString();
@@ -1977,7 +1978,7 @@ NoteOperationResult NotebookCoreService::createFileWithContent(
     const QFileInfo before(path);
     if ((!external && isNotebookReadOnly(p_notebookId)) ||
         (!p_exactName && availableName() != request.name) || before.exists() ||
-        before.isSymbolicLink() || before.isJunction())
+        fileInfoIsSymbolicLink(before) || fileInfoIsJunction(before))
       return fail(QStringLiteral("precondition_failed"), tr("The file destination changed."));
     if (p_assets && (p_exactName || p_assets->source.nodeId().notebookId != p_notebookId ||
                      !p_assets->validSources(*this)))
@@ -1992,7 +1993,7 @@ NoteOperationResult NotebookCoreService::createFileWithContent(
       // These paths bypass native CreateFile for missing indexed bodies. Check
       // every parent component as well as canonical notebook containment.
       for (QFileInfo part = folderInfo;; part = QFileInfo(part.absolutePath())) {
-        if (part.isSymbolicLink() || part.isJunction())
+        if (fileInfoIsSymbolicLink(part) || fileInfoIsJunction(part))
           return fail(QStringLiteral("unavailable"), tr("The destination folder is unavailable."));
         if (part.isRoot())
           break;
@@ -2058,7 +2059,7 @@ NoteOperationResult NotebookCoreService::createFileWithContent(
       }
     }
     const QFileInfo created(path);
-    if (!created.isFile() || created.isSymbolicLink() || created.isJunction() ||
+    if (!created.isFile() || fileInfoIsSymbolicLink(created) || fileInfoIsJunction(created) ||
         created.size() != 0 ||
         (!external && !reconcileRaw &&
          (result.nodeId.isEmpty() ||

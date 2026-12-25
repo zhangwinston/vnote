@@ -40,11 +40,16 @@
 #include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
+// QWebEngineLoadingInfo and QWebEnginePage::loadingChanged are Qt 6.8+;
+// Qt 5 falls back to loadFinished(bool) below.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QWebEngineLoadingInfo>
+#endif
 #include <QWebEngineProfile>
 #include <QWindow>
 
 #include <algorithm>
+#include <functional>
 #include <stdexcept>
 
 #include <vtextedit/markdowndocument.h>
@@ -1196,6 +1201,7 @@ void MarkdownViewWindow2::handlePrint() {
   }
 }
 
+
 void MarkdownViewWindow2::printDocument(const QSharedPointer<QPrinter> &p_printer) {
   if (!p_printer || m_printPending || m_printer || getBuffer().isEncrypted() || !isEnabled() ||
       !getBuffer().isValid() || !m_sourceAvailable || m_rebindingBuffer) {
@@ -1243,6 +1249,7 @@ void MarkdownViewWindow2::printDocument(const QSharedPointer<QPrinter> &p_printe
     requestEditorNativeRender();
   } else {
     requestNativeRender(getLatestContent());
+
   }
 }
 
@@ -1518,6 +1525,7 @@ bool MarkdownViewWindow2::setupViewer() {
   if (m_protectedView) {
     auto *profiles = getServices().get<WebEngineProfileService>();
     auto *profile = m_protectedView->page.profile;
+#ifdef VTEXTEDIT_ENABLE_TYPST
     adapterObj->setProtectedTypstAuthorization(m_protectedView->page.isAuthorized);
     adapterObj->setProtectedSyntaxContext(getBuffer(), m_protectedView->page.isAuthorized);
     connect(profiles, &WebEngineProfileService::protectedProfileRevoked, adapterObj,
@@ -1534,6 +1542,7 @@ bool MarkdownViewWindow2::setupViewer() {
             &MarkdownViewerAdapter::revokeProtectedSyntax);
     connect(profiles, &QObject::destroyed, adapterObj,
             &MarkdownViewerAdapter::revokeProtectedSyntax);
+#endif // VTEXTEDIT_ENABLE_TYPST
   }
   m_viewer->setController(m_windowController);
   updateSectionNumberOptions();
@@ -1554,12 +1563,16 @@ bool MarkdownViewWindow2::setupViewer() {
     webPage->setSensitiveContent(true);
   }
   // Keep a live printer until WebEngine finishes, even if its document was replaced.
+  // QWebEngineView::printFinished only exists in Qt 6; Qt 5 reports completion
+  // through the page()->print callback bound at the print call site.
   const QPointer<MarkdownViewWindow2> guard(this);
+#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
   connect(m_viewer, &MarkdownViewer::printFinished, m_viewer, [guard](bool p_ok) {
     if (guard) {
       guard->onPrintFinished(p_ok);
     }
   });
+#endif
   connectViewerSignals();
   if (claimedFromPool) {
     // Bind this buffer's base URL, syntax theme, and section-number options immediately
@@ -1698,31 +1711,45 @@ void MarkdownViewWindow2::connectViewerSignals() {
       showMessage(tr("Unable to prepare note for printing"));
     }
   });
+  auto handleViewerLoadFailure = [this]() {
+    m_viewerReady = false;
+    m_viewerPageInitialized = false;
+    cancelEditorImageView(true);
+    if (m_mode == ViewWindowMode::Edit) {
+      setEditViewMode(MarkdownEditorConfig::EditViewMode::EditOnly);
+    }
+    showMessage(tr("Unable to load preview"));
+    if (m_printPending) {
+      m_printPending = false;
+      m_printer.reset();
+      showMessage(tr("Unable to prepare note for printing"));
+    }
+    if (m_presentationRequested) {
+      qWarning() << "Markdown presentation failed: viewer page did not load";
+      setPresentationMode(false);
+      showMessage(tr("Unable to start presentation"));
+    }
+  };
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
   connect(m_viewer->page(), &QWebEnginePage::loadingChanged, this,
-          [this, current](const QWebEngineLoadingInfo &p_info) {
+          [this, current, handleViewerLoadFailure](const QWebEngineLoadingInfo &p_info) {
             // Replacing a still-loading document stops the outgoing navigation.
             // Its late stop is not a failure of the incoming page.
             if (!current() || p_info.status() != QWebEngineLoadingInfo::LoadFailedStatus) {
               return;
             }
-            m_viewerReady = false;
-            m_viewerPageInitialized = false;
-            cancelEditorImageView(true);
-            if (m_mode == ViewWindowMode::Edit) {
-              setEditViewMode(MarkdownEditorConfig::EditViewMode::EditOnly);
-            }
-            showMessage(tr("Unable to load preview"));
-            if (m_printPending) {
-              m_printPending = false;
-              m_printer.reset();
-              showMessage(tr("Unable to prepare note for printing"));
-            }
-            if (m_presentationRequested) {
-              qWarning() << "Markdown presentation failed: viewer page did not load";
-              setPresentationMode(false);
-              showMessage(tr("Unable to start presentation"));
-            }
+            handleViewerLoadFailure();
           });
+#else
+  // Qt 5 WebEngine has no loadingChanged(); loadFinished(false) is its failure signal.
+  connect(m_viewer->page(), &QWebEnginePage::loadFinished, this,
+          [this, current, handleViewerLoadFailure](bool p_ok) {
+            if (!current() || p_ok) {
+              return;
+            }
+            handleViewerLoadFailure();
+          });
+#endif
 
   // Viewer ready signal.
   connect(adapterObj, &MarkdownViewerAdapter::ready, this,
@@ -1777,7 +1804,13 @@ void MarkdownViewWindow2::connectViewerSignals() {
               m_printPending = false;
               if (m_printer && m_printBufferGeneration == getBufferGeneration() && isEnabled() &&
                   isVisible()) {
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+                m_printer->setOutputFormat(QPrinter::PdfFormat);
+                m_viewer->page()->print(m_printer.data(), std::bind(&MarkdownViewWindow2::onPrintFinished,
+                                                                    this, std::placeholders::_1));
+#else
                 m_viewer->print(m_printer.get());
+#endif
               } else {
                 m_printer.reset();
               }
@@ -1819,11 +1852,19 @@ void MarkdownViewWindow2::connectViewerSignals() {
 
   // Task list checkbox toggle from the preview.
   connect(adapterObj, &MarkdownViewerAdapter::taskListItemToggleRequested, this,
+
           [this, current](const QString &p_token, int p_line, bool p_checked) {
             if (current() && m_viewerReady && m_sourceAvailable && !m_rebindingBuffer) {
               onTaskListItemToggleRequested(p_token, p_line, p_checked);
             }
           });
+
+  // Print finished cleanup. QWebEngineView::printFinished only exists in Qt 6;
+  // the Qt 5 print path invokes onPrintFinished via the page()->print callback.
+#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
+  connect(m_viewer, &MarkdownViewer::printFinished, this, &MarkdownViewWindow2::onPrintFinished);
+#endif
+
 
   // Outline pipeline: viewer headings -> OutlineProvider.
   connect(adapterObj, &MarkdownViewerAdapter::headingsChanged, this, [this, current]() {
@@ -2196,7 +2237,7 @@ bool MarkdownViewWindow2::outlineSourceWriterCurrent() const {
     VxCoreError error = VXCORE_OK;
     const auto raw = buffer.peekContentRaw(&error);
     const auto encoded = buffers->encodeContent(buffer.id(), text);
-    if (error != VXCORE_OK || raw != QByteArrayView(encoded)) {
+    if (error != VXCORE_OK || raw != QByteArrayViewCompat(encoded)) {
       return false;
     }
   }
@@ -3958,7 +3999,7 @@ void MarkdownViewWindow2::removeSessionHeadingSectionNumbers() {
     VxCoreError error = VXCORE_OK;
     const auto raw = buffer.peekContentRaw(&error);
     const auto encoded = bufferService->encodeContent(buffer.id(), writerText);
-    if (error != VXCORE_OK || raw != QByteArrayView(encoded)) {
+    if (error != VXCORE_OK || raw != QByteArrayViewCompat(encoded)) {
       unavailable();
       return;
     }

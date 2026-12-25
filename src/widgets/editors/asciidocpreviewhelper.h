@@ -68,8 +68,21 @@ private:
              zoom == p_other.zoom && pixelRatio == p_other.pixelRatio && width == p_other.width;
     }
     friend size_t qHash(const Request &p_request, size_t p_seed = 0) noexcept {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       return qHashMulti(p_seed, int(p_request.kind), p_request.language, p_request.source,
                         p_request.zoom, p_request.pixelRatio, p_request.width);
+#else
+      // qHashMulti is Qt 6 only; hand-roll the same seed-combining sequence
+      // (mirroring vtextedit's StyleKey hash).
+      size_t h = p_seed;
+      for (size_t component :
+           {::qHash(int(p_request.kind), h), ::qHash(p_request.language, h),
+            ::qHash(p_request.source, h), ::qHash(p_request.zoom, h),
+            ::qHash(p_request.pixelRatio, h), ::qHash(p_request.width, h)}) {
+        h ^= component + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+      }
+      return h;
+#endif
     }
   };
 

@@ -2,9 +2,9 @@ name: CI-Linux
 
 on:
   push:
-    branches: [ master ]
+    branches: [ qt5 ]
   pull_request:
-    branches: [ master ]
+    branches: [ qt5 ]
 
   # Allows you to run this workflow manually from the Actions tab.
   workflow_dispatch:
@@ -432,7 +432,9 @@ jobs:
           path: ${{env.CI_WORKSPACE}}/build/VNote-${{env.VNOTE_VER}}-linux-${{ matrix.arch }}.AppImage
 
       - name: Update Continuous Build Release
-        if: github.ref == 'refs/heads/master'
+        if: >-
+          github.ref == 'refs/heads/qt5' &&
+          !startsWith(github.event.head_commit.message, '[Release]')
         shell: bash
         working-directory: ${{env.CI_WORKSPACE}}/build
         env:

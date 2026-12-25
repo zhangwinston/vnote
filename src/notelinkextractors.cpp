@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <QTextCodec>
 #include <QTextDocument>
 #include <QUrl>
 #include <QVariant>
@@ -24,6 +25,17 @@
 using namespace vnotex;
 
 namespace {
+
+bool isValidUtf8(const QByteArray &p_bytes) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
+  return p_bytes.isValidUtf8();
+#else
+  // QByteArray::isValidUtf8() is Qt 6.1+; on Qt 5 round-trip through the UTF-8
+  // codec and compare, which rejects invalid and truncated sequences.
+  auto *codec = QTextCodec::codecForName("UTF-8");
+  return codec->fromUnicode(codec->toUnicode(p_bytes)) == p_bytes;
+#endif
+}
 
 bool isWhitespaceOnly(const QByteArray &p_data) {
   // Match m3's JSON/editor empty-document predicate: only space, tab, CR, and LF.
@@ -89,7 +101,7 @@ public:
     if (p_utf8.isEmpty()) {
       return VXCORE_OK;
     }
-    if (p_utf8.contains('\0') || !p_utf8.isValidUtf8()) {
+    if (p_utf8.contains('\0') || !isValidUtf8(p_utf8)) {
       return VXCORE_ERR_INVALID_STATE;
     }
     const auto document = vte::AsciiDocDocument::parse(QString::fromUtf8(p_utf8));
@@ -128,7 +140,9 @@ public:
       if (!advance(span.m_start)) {
         return VXCORE_ERR_INVALID_STATE;
       }
-      auto &link = p_outLinks.emplaceBack();
+      // QVector::emplaceBack is Qt 6+.
+      p_outLinks.append(ExtractedNoteLink{});
+      auto &link = p_outLinks.last();
       link.m_url = span.m_target;
       link.m_sourceStart = static_cast<size_t>(byte);
       link.m_lineNumber = line;
@@ -143,6 +157,7 @@ public:
   }
 };
 
+#ifdef VTEXTEDIT_ENABLE_TYPST
 class TypstNoteLinkExtractor final : public INoteLinkExtractor {
 public:
   QString fileTypeName() const override { return QStringLiteral("Typst"); }
@@ -174,6 +189,7 @@ public:
     return VXCORE_OK;
   }
 };
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 class TodoNoteLinkExtractor final : public INoteLinkExtractor {
 public:
@@ -246,7 +262,11 @@ class SealedRichTextDocument final : public QTextDocument {
 public:
   SealedRichTextDocument() {
     setUndoRedoEnabled(false);
+// The resource provider API is Qt 6.1+; the loadResource() override below is
+// the fail-closed gate on every Qt version.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
     setResourceProvider([](const QUrl &) -> QVariant { return {}; });
+#endif
   }
 
 protected:
@@ -539,12 +559,16 @@ void registerExtractor(NotebookCoreService &p_notebooks, const INoteLinkExtracto
 void vnotex::registerNoteLinkExtractors(NotebookCoreService &p_notebooks) {
   static const MindMapNoteLinkExtractor c_mindMapExtractor;
   static const AsciiDocNoteLinkExtractor c_asciiDocExtractor;
+#ifdef VTEXTEDIT_ENABLE_TYPST
   static const TypstNoteLinkExtractor c_typstExtractor;
+#endif
   static const TodoNoteLinkExtractor c_todoExtractor;
   static const RichTextNoteLinkExtractor c_richTextExtractor;
   registerExtractor(p_notebooks, c_mindMapExtractor);
   registerExtractor(p_notebooks, c_asciiDocExtractor);
+#ifdef VTEXTEDIT_ENABLE_TYPST
   registerExtractor(p_notebooks, c_typstExtractor);
+#endif
   registerExtractor(p_notebooks, c_todoExtractor);
   registerExtractor(p_notebooks, c_richTextExtractor);
 }

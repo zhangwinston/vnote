@@ -144,14 +144,16 @@ add_library(core_services STATIC ${SERVICES_SOURCES} ${SERVICES_HEADERS})
 # Network access goes through core_net, not VTextEdit.
 
 # Task::decodeText uses QTextCodec, which lives in Qt6::Core5Compat.
-target_link_libraries(core_services PUBLIC Qt6::Core5Compat)
+if(QT_DEFAULT_MAJOR_VERSION GREATER 5 AND TARGET Qt6::Core5Compat)
+  target_link_libraries(core_services PUBLIC Qt6::Core5Compat)
+endif()
 
 target_link_libraries(core_services
   PUBLIC
-    Qt6::Core
-    Qt6::Gui
-    Qt6::Network
-    Qt6::Concurrent
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Core
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Gui
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Network
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Concurrent
     vxcore
     # core_net must stay PUBLIC: githubprovider.h / giteeprovider.h expose
     # vnotex::NetworkReply in their signatures, so consumers need the type.
@@ -171,6 +173,16 @@ target_include_directories(core_services
     ${CMAKE_SOURCE_DIR}/libs/vxcore/src
 )
 
+# htmltemplateservice.cpp guards its Typst call sites with the VTEXTEDIT_ENABLE_TYPST
+# compile definition that VTextEdit exports PUBLIC, but core_services deliberately
+# links neither VTextEdit nor Qt::Widgets. Without this the Qt 6 build silently
+# compiles the KaTeX fallback and degrades Typst math rendering everywhere
+# (see test_webengineprofileservice::protectedTypstMath). The definition alone
+# propagates; the Qt 5 variant stays with the fallback.
+if(VTEXTEDIT_ENABLE_TYPST)
+  target_compile_definitions(core_services PRIVATE VTEXTEDIT_ENABLE_TYPST)
+endif()
+
 set_target_properties(core_services PROPERTIES
   AUTOMOC ON
 )
@@ -180,10 +192,18 @@ set_target_properties(core_services PROPERTIES
 # is found (system find_package OR FetchContent build).
 if(VNOTE_KEYCHAIN_AVAILABLE)
   target_compile_definitions(core_services PRIVATE VNOTE_KEYCHAIN_AVAILABLE)
-  if(TARGET Qt6Keychain::Qt6Keychain)
-    target_link_libraries(core_services PRIVATE Qt6Keychain::Qt6Keychain)
-  elseif(TARGET qt6keychain)
-    target_link_libraries(core_services PRIVATE qt6keychain)
+  if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
+    if(TARGET Qt6Keychain::Qt6Keychain)
+      target_link_libraries(core_services PRIVATE Qt6Keychain::Qt6Keychain)
+    elseif(TARGET qt6keychain)
+      target_link_libraries(core_services PRIVATE qt6keychain)
+    endif()
+  else()
+    if(TARGET Qt5Keychain::Qt5Keychain)
+      target_link_libraries(core_services PRIVATE Qt5Keychain::Qt5Keychain)
+    elseif(TARGET qt5keychain)
+      target_link_libraries(core_services PRIVATE qt5keychain)
+    endif()
   endif()
   # FetchContent path: QtKeychain's CMakeLists.txt only sets INSTALL_INTERFACE
   # include directories, so consumers via add_subdirectory / FetchContent must

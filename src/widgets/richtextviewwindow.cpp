@@ -13,6 +13,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMimeDatabase>
+#include <QScopeGuard>
 #include <QPainter>
 #include <QPointer>
 #include <QPrinter>
@@ -56,6 +57,7 @@
 #include <utils/fileutils2.h>
 #include <utils/headingslugger.h>
 #include <utils/pathutils.h>
+#include <utils/qtcompat.h>
 
 #include "dialogs/imageinsertdialog.h"
 #include "dialogs/linkinsertdialog.h"
@@ -1228,7 +1230,7 @@ bool RichTextViewWindow::eventFilter(QObject *p_watched, QEvent *p_event) {
 
   if (!canMutateForEpoch(m_operationEpoch) || m_mimeInsertionActive ||
       !(drop->possibleActions() & Qt::CopyAction) ||
-      !m_editor->getTextEdit()->viewport()->rect().contains(drop->position().toPoint())) {
+      !m_editor->getTextEdit()->viewport()->rect().contains(vnotex::eventPosition(*drop))) {
     drop->ignore();
     return true;
   }
@@ -1239,7 +1241,7 @@ bool RichTextViewWindow::eventFilter(QObject *p_watched, QEvent *p_event) {
     return true;
   }
 
-  QTextCursor target = m_editor->getTextEdit()->cursorForPosition(drop->position().toPoint());
+  QTextCursor target = m_editor->getTextEdit()->cursorForPosition(vnotex::eventPosition(*drop));
   target.clearSelection();
   m_editor->getTextEdit()->setTextCursor(target);
 
@@ -2157,7 +2159,7 @@ bool RichTextViewWindow::outlineSourceWriterCurrent() const {
     VxCoreError error = VXCORE_OK;
     const auto raw = buffer.peekContentRaw(&error);
     const auto encoded = buffers->encodeContent(buffer.id(), html);
-    if (error != VXCORE_OK || raw != QByteArrayView(encoded)) {
+    if (error != VXCORE_OK || raw != QByteArrayViewCompat(encoded)) {
       return false;
     }
   }

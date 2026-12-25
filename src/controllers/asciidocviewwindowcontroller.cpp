@@ -4,7 +4,6 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QPointer>
-#include <QStringTokenizer>
 #include <QUrl>
 #include <QWidget>
 
@@ -55,7 +54,7 @@ bool AsciiDocViewWindowController::load(const Buffer2 &p_buffer) {
     return false;
   }
   m_original = p_buffer.decode(bytes);
-  m_bom = bytes.startsWith(QByteArrayView("\xef\xbb\xbf")) &&
+  m_bom = bytes.startsWith("\xef\xbb\xbf") &&
           p_buffer.encoding().compare(QLatin1String("UTF-8"), Qt::CaseInsensitive) == 0;
   if (m_bom && !m_original.startsWith(QChar::ByteOrderMark)) {
     m_original.prepend(QChar::ByteOrderMark);
@@ -128,7 +127,7 @@ QString AsciiDocViewWindowController::ImageSizeEdit::attributes(int p_width, int
 
 std::optional<AsciiDocViewWindowController::ImageSizeEdit>
 AsciiDocViewWindowController::imageSizeEdit(QStringView p_source, int p_start, int p_end) {
-  const auto macro = p_source.sliced(p_start, p_end - p_start).trimmed();
+  const auto macro = p_source.mid(p_start, p_end - p_start).trimmed();
   const auto bracket = macro.indexOf(u'[');
   if (!macro.startsWith(u"image:") || bracket < 0 || !macro.endsWith(u']') ||
       macro.contains(u'\n')) {
@@ -136,11 +135,11 @@ AsciiDocViewWindowController::imageSizeEdit(QStringView p_source, int p_start, i
   }
   // A preceding block attribute list can override the macro's dimensions.
   if (macro.startsWith(u"image::")) {
-    auto before = p_source.first(p_start);
+    auto before = p_source.left(p_start);
     while (!before.isEmpty()) {
       before.chop(1); // LF before the macro or its caption.
       const auto line = before.lastIndexOf(u'\n') + 1;
-      const auto previous = before.sliced(line).trimmed();
+      const auto previous = before.mid(line).trimmed();
       if (previous.startsWith(u'[') && previous.endsWith(u']')) {
         return {};
       }
@@ -150,7 +149,7 @@ AsciiDocViewWindowController::imageSizeEdit(QStringView p_source, int p_start, i
       before.truncate(line);
     }
   }
-  const auto attrs = macro.sliced(bracket + 1).chopped(1);
+  const auto attrs = macro.mid(bracket + 1).chopped(1);
   // Don't split quoted, escaped or nested values, or flatten attribute references.
   for (const auto ch : attrs) {
     if (QStringView(u"\"'\\[]{}").contains(ch)) {
@@ -162,13 +161,15 @@ AsciiDocViewWindowController::imageSizeEdit(QStringView p_source, int p_start, i
   edit.end = edit.start + int(attrs.size());
   int index = 0;
   bool named = false;
-  for (const auto raw : attrs.tokenize(u',')) {
-    const auto field = raw.trimmed();
+  // QStringView::tokenize is Qt 6 only; split keeps the same KeepEmptyParts
+  // segmenting on every kit.
+  for (const auto &raw : attrs.toString().split(u',', Qt::KeepEmptyParts)) {
+    const auto field = QStringView(raw).trimmed();
     const auto eq = field.indexOf(u'=');
     int *dimension = nullptr;
     if (eq >= 0) {
       named = true;
-      const auto key = field.first(eq);
+      const auto key = field.left(eq);
       if (key.isEmpty() || key.trimmed() != key || key.front().isDigit()) {
         return {};
       }
@@ -183,7 +184,7 @@ AsciiDocViewWindowController::imageSizeEdit(QStringView p_source, int p_start, i
       dimension = index == 1 ? &edit.width : &edit.height;
     }
     if (dimension) {
-      const auto value = field.sliced(eq + 1);
+      const auto value = field.mid(eq + 1);
       if (*dimension || value.isEmpty() || value.size() > 6) {
         return {};
       }
@@ -197,7 +198,7 @@ AsciiDocViewWindowController::imageSizeEdit(QStringView p_source, int p_start, i
         return {};
       }
     } else if (!field.isEmpty()) {
-      edit.otherFields.append(raw.toString());
+      edit.otherFields.append(raw);
     }
     ++index;
   }
