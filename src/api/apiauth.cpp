@@ -269,9 +269,14 @@ bool ApiAuth::load(QString *p_error) {
   if (session == Session::Interrupted) {
     // A previous desktop may have revoked any of these and failed to save. Never bring
     // them back, even over HTTP. The next explicit successful edit persists their removal.
-    records.removeIf([](QHash<QString, Record>::iterator it) {
-      return it.value().principal.scopes.contains(QStringLiteral("notes:offline"));
-    });
+    // QHash::removeIf is Qt 6.1+; erase-iterate for the same semantics.
+    for (auto it = records.begin(); it != records.end();) {
+      if (it.value().principal.scopes.contains(QStringLiteral("notes:offline"))) {
+        it = records.erase(it);
+      } else {
+        ++it;
+      }
+    }
   }
   std::unique_lock lock(m_state->mutex);
   ++m_state->generation;
