@@ -84,7 +84,10 @@ private slots:
   void testBuildMarkdownEditorConfigFromContent_emptyContent();
   void testBuildMarkdownEditorConfigFromContent_tableSourceOnByDefault();
   void testBuildMarkdownEditorConfigFromContent_tableSourceOff();
+  void testBuildMarkdownEditorConfigFromContent_alignTableSource();
+  void testBuildMarkdownEditorConfig_alignTableSource();
   void testBuildMarkdownEditorConfig_autoFoldPreviewedBlocks();
+  void testBuildMarkdownEditorConfigFromContent_codeBlockLeadingFactor();
   void testOrderedListsFollowPersistedSetting();
   void testConcealmentModesPreserveSourceWhileRendering_data();
   void testConcealmentModesPreserveSourceWhileRendering();
@@ -464,6 +467,19 @@ void TestMarkdownEditorController::
            "the interactive table sheet must be on by default");
 }
 
+void TestMarkdownEditorController::testBuildMarkdownEditorConfigFromContent_codeBlockLeadingFactor() {
+  auto ec = makeEditorConfig();
+  auto &mdConfig = ec.getMarkdownEditorConfig();
+
+  mdConfig.setLeadingSpaceOfLineInCodeBlockFactor(0.2);
+
+  auto config = MarkdownEditorController::buildMarkdownEditorConfigFromContent(
+      ec, mdConfig, QString(), QStringLiteral("default"), 1.0, 0);
+
+  QVERIFY(!config.isNull());
+  QCOMPARE(config->m_leading_space_line_code_block_factor, 0.2);
+}
+
 void TestMarkdownEditorController::testBuildMarkdownEditorConfigFromContent_tableSourceOff() {
   auto ec = makeEditorConfig();
   auto &mdConfig = ec.getMarkdownEditorConfig();
@@ -475,6 +491,23 @@ void TestMarkdownEditorController::testBuildMarkdownEditorConfigFromContent_tabl
   QVERIFY(!config.isNull());
   QVERIFY2(!(config->m_inplacePreviewSources & vte::MarkdownEditorConfig::Table),
            "the table source must follow the user setting");
+}
+
+void TestMarkdownEditorController::testBuildMarkdownEditorConfigFromContent_alignTableSource() {
+  auto ec = makeEditorConfig();
+  auto &mdConfig = ec.getMarkdownEditorConfig();
+
+  auto config = MarkdownEditorController::buildMarkdownEditorConfigFromContent(
+      ec, mdConfig, QString(), QStringLiteral("default"), 1.0, 0);
+  QVERIFY(!config.isNull());
+  QVERIFY2(!config->m_autoFormatTableSourceEnabled,
+           "align-table-source must default to off");
+
+  mdConfig.setAlignTableSourceEnabled(true);
+  config = MarkdownEditorController::buildMarkdownEditorConfigFromContent(
+      ec, mdConfig, QString(), QStringLiteral("default"), 1.0, 0);
+  QVERIFY(!config.isNull());
+  QVERIFY2(config->m_autoFormatTableSourceEnabled, "the flag must follow the user setting");
 }
 
 void TestMarkdownEditorController::testBuildMarkdownEditorConfig_autoFoldPreviewedBlocks() {
@@ -773,6 +806,28 @@ void TestMarkdownEditorController::testOrderedListsFollowPersistedSetting() {
   }
 }
 
+void TestMarkdownEditorController::testBuildMarkdownEditorConfig_alignTableSource() {
+  auto ec = makeEditorConfig();
+  auto &mdConfig = ec.getMarkdownEditorConfig();
+
+  mdConfig.setAlignTableSourceEnabled(true);
+
+  QTemporaryDir themeDir;
+  QVERIFY(themeDir.isValid());
+  const QString themeFile = QDir(themeDir.path()).filePath(QStringLiteral("md.theme"));
+  {
+    QFile f(themeFile);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    QCOMPARE(f.write(kValidMarkdownThemeJson),
+             static_cast<qint64>(qstrlen(kValidMarkdownThemeJson)));
+  }
+
+  auto fileBased = MarkdownEditorController::buildMarkdownEditorConfig(
+      ec, mdConfig, themeFile, QStringLiteral("default"), 1.0, 0);
+  QVERIFY(!fileBased.isNull());
+  QVERIFY2(fileBased->m_autoFormatTableSourceEnabled, "the flag must follow the user setting");
+}
+
 // ============ Group 4: prepareBufferState ============
 void TestMarkdownEditorController::initTestCase() {
   QVERIFY(m_tempDir.isValid());
@@ -879,7 +934,7 @@ void TestMarkdownEditorController::clipboardImageFileFlattensAlphaWithoutChangin
       image.setPixelColor(x, y, Qt::transparent);
     }
   }
-  ImageInsertDialog dialog(QStringLiteral("Image"), QString(), QString(), QString(), &configMgr,
+  ImageInsertDialog dialog(QStringLiteral("Image"), QString(), QString(), QString(), &configMgr, QString(),
                            false);
   dialog.setImage(image);
   dialog.setImageSource(ImageInsertDialog::ImageData);
@@ -936,7 +991,7 @@ void TestMarkdownEditorController::clipboardImageFormatPreferencePreservesAlpha(
   image.fill(QColor(255, 0, 0, 128));
   image.setPixelColor(0, 0, Qt::transparent);
   ImageInsertDialog dialog(QStringLiteral("Image"), QString(), QString(), QString(), &restarted,
-                           false);
+                           QString(), false);
   dialog.setImage(image);
   dialog.setImageSource(ImageInsertDialog::ImageData);
   const auto png = dialog.getImageData();
@@ -971,7 +1026,8 @@ void TestMarkdownEditorController::base64ReferencePreservesPixelsAndUndo() {
   image.setPixelColor(1, 0, QColor(241, 7, 63, 127));
   image.setPixelColor(2, 1, QColor(0, 255, 0, 255));
   ImageInsertDialog dialog(QStringLiteral("Image"), QStringLiteral("a [pixel]"),
-                           QStringLiteral("caption \"quoted\""), QString(), nullptr, false);
+                           QStringLiteral("caption \"quoted\""), QString(), nullptr, QString(),
+                           false);
   dialog.setImage(image);
   dialog.setImageSource(ImageInsertDialog::ImageData);
   dialog.setEncryptedNote(true);
@@ -1068,7 +1124,8 @@ void TestMarkdownEditorController::imageInsertionChoice() {
   QVERIFY(image.save(imagePath, format.constData()));
   const auto originalFiles =
       QDir(sourceDir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot);
-  ImageInsertDialog dialog(QStringLiteral("Image"), QString(), QString(), QString(), nullptr);
+  ImageInsertDialog dialog(QStringLiteral("Image"), QString(), QString(), QString(), nullptr,
+                           QString());
   dialog.setEncryptedNote(encrypted);
   dialog.setImagePath(imagePath);
   QTRY_VERIFY(!dialog.getImage().isNull());

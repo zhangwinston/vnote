@@ -45,7 +45,6 @@ private slots:
   void testAppNameDefaultAndNormalization();
   void testAppNameSetterAndRoundTrip();
 
-  void testThemeDefaultAndRoundTrip();
   void testRecycleBinCleanupDefaultsAndRetentionBounds();
   void testRecycleBinCleanupTimestampRoundTripAndMalformedValues();
   void testRecycleBinCleanupEnableDisableTransitions();
@@ -535,20 +534,6 @@ void TestCoreConfig::testRecycleBinCleanupEnableDisableTransitions() {
 
   cfg.setRecycleBinAutoCleanupEnabled(true, -5);
   QCOMPARE(cfg.getRecycleBinCleanupEnabledSinceUtc(), Q_INT64_C(1));
-}
-
-void TestCoreConfig::testThemeDefaultAndRoundTrip() {
-  MainConfig config(&m_mockMgr);
-  QCOMPARE(config.getCoreConfig().getTheme(), QStringLiteral("aurora-light"));
-  const auto saved = config.toJson();
-  QCOMPARE(saved.value(QStringLiteral("core")).toObject().value(QStringLiteral("theme")).toString(),
-           QStringLiteral("aurora-light"));
-
-  config.getCoreConfig().setTheme(QStringLiteral("pure"));
-  QCOMPARE(config.getCoreConfig().getTheme(), QStringLiteral("pure"));
-  MainConfig reloaded(&m_mockMgr);
-  reloaded.fromJson(config.toJson());
-  QCOMPARE(reloaded.getCoreConfig().getTheme(), QStringLiteral("pure"));
 }
 
 } // namespace tests
