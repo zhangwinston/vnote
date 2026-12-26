@@ -47,11 +47,8 @@ set(SERVICES_SOURCES
   syncerrorpresenter.cpp
   syncworkqueuemanager.cpp
   eventbridge.cpp
-  themepackageservice.cpp
   updateservice.cpp
   ${CMAKE_SOURCE_DIR}/src/core/hookevents.cpp
-  ${CMAKE_SOURCE_DIR}/src/core/storageownership.cpp
-  ${CMAKE_SOURCE_DIR}/src/core/storageownership.h
   ${CMAKE_SOURCE_DIR}/src/core/error.cpp
   ${CMAKE_SOURCE_DIR}/src/core/logging.cpp
   ${CMAKE_SOURCE_DIR}/src/core/markdownwebglobaloptions.cpp
@@ -121,7 +118,6 @@ set(SERVICES_HEADERS
   syncworkqueuemanager.h
   synclog.h
   eventbridge.h
-  themepackageservice.h
   updateservice.h
   ${CMAKE_SOURCE_DIR}/src/core/logging.h
   ${CMAKE_SOURCE_DIR}/src/core/notebookresulttypes.h
@@ -190,19 +186,6 @@ endif()
 set_target_properties(core_services PROPERTIES
   AUTOMOC ON
 )
-
-# Platform-appropriate zlib for bounded theme ZIP extraction (matches
-# libs/vxcore/third_party/CMakeLists.txt so we never introduce a second copy of
-# zlib or collide with Qt WebEngine on Linux).
-if(TARGET zlib)
-  target_link_libraries(core_services PRIVATE $<TARGET_OBJECTS:zlib>)
-  target_include_directories(core_services PRIVATE
-    ${CMAKE_SOURCE_DIR}/libs/vxcore/third_party/libgit2/deps/zlib
-  )
-else()
-  find_package(ZLIB REQUIRED)
-  target_link_libraries(core_services PRIVATE ZLIB::ZLIB)
-endif()
 
 # QtKeychain integration for SyncCredentialsStore (per ADR-9, no plaintext fallback).
 # VNOTE_KEYCHAIN_AVAILABLE is set by the top-level CMakeLists.txt when QtKeychain
