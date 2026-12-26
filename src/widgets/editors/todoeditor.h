@@ -26,7 +26,6 @@ class QVBoxLayout;
 namespace vnotex {
 class ServiceLocator;
 class SimpleMarkdownEditor;
-class TodoTaskAddWidget;
 class TodoTaskView;
 class TodoViewWindowController;
 enum class TodoViewKind;
@@ -103,17 +102,19 @@ private:
   void showStepMenu(int p_index, const QPoint &p_globalPosition);
   void showDueMenu();
   void pickDueDate();
-  bool canQuickAddTasks() const;
-  bool addQuickTasks(const QStringList &p_titles, bool p_clearInput);
+  bool canQuickAdd() const;
   void refreshQuickAdd();
   QString quickAddDestination();
-  QDate quickAddDueDate() const;
+  void showQuickAddListMenu();
+  void showQuickAddDueMenu();
+  void pickQuickAddDueDate();
   void updateLayout(bool p_resized = false);
   void syncBottomBarHeights();
   void updateSidebarGeometry();
   void setSidebarOpen(bool p_open);
   void selectView(int p_row);
   void openTask(const QModelIndex &p_index);
+  void addTask();
   void addList(const QString &p_groupKey = {});
   void addGroup();
   void archiveCompletedTasks();
@@ -165,7 +166,7 @@ private:
   QWidget *m_taskPane = nullptr;
   QWidget *m_details = nullptr;
   QWidget *m_creationArea = nullptr;
-  TodoTaskAddWidget *m_quickAdd = nullptr;
+  QWidget *m_quickAddArea = nullptr;
   QWidget *m_detailsFooter = nullptr;
   QStackedWidget *m_pages = nullptr;
   QScrollArea *m_detailsScroll = nullptr;
@@ -181,6 +182,9 @@ private:
   QLabel *m_description = nullptr;
   QPushButton *m_listMore = nullptr;
   TodoTaskView *m_tasks = nullptr;
+  QToolButton *m_selectList = nullptr;
+  QToolButton *m_addDue = nullptr;
+  QLineEdit *m_addTask = nullptr;
   QToolButton *m_back = nullptr;
   QLineEdit *m_title = nullptr;
   QCheckBox *m_checked = nullptr;
@@ -207,6 +211,7 @@ private:
   QToolButton *m_deleteTask = nullptr;
   QString m_detailsKey;
   std::optional<QuickAddChoice> m_addDestination;
+  QDate m_addDueDate;
   QPointer<QWidget> m_typingField;
   quint64 m_generation = 0;
   quint64 m_navigationGeneration = 0;

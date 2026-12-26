@@ -4,12 +4,8 @@
 #include "settingspage.h"
 
 class QListWidget;
-class QPushButton;
-class QProgressDialog;
 
 namespace vnotex {
-class ThemeController;
-
 class ThemePage : public SettingsPage {
   Q_OBJECT
 public:
@@ -29,18 +25,7 @@ protected:
 private:
   void setupUI();
 
-  void loadThemes(const QString &p_selectTheme = QString());
-
-  void updateButtonsState();
-
-  void showProgressDialog(const QString &p_title, const QString &p_label);
-
-  void closeProgressDialog();
-
-  void onAddThemeClicked();
-
-  void onUpdateThemesClicked();
-  void onDeleteThemeClicked();
+  void loadThemes();
 
   QString currentTheme() const;
 
@@ -49,15 +34,6 @@ private:
   void revertThemePreview();
 
   QWidget *findSettingsWidget();
-
-  ThemeController *m_controller = nullptr;
-
-  QPushButton *m_addBtn = nullptr;
-  QPushButton *m_updateBtn = nullptr;
-  QPushButton *m_refreshBtn = nullptr;
-  QPushButton *m_deleteBtn = nullptr;
-
-  QProgressDialog *m_progressDialog = nullptr;
 
   QListWidget *m_themeListWidget = nullptr;
 

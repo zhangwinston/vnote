@@ -261,9 +261,8 @@ struct NotebookCloseEvent {
 // state with what vxcore has persisted on disk.
 struct NotebookOpenEvent {
   QString notebookId;
-  QString notebookName;   // optional, may be empty
-  QString rootFolder;     // optional, may be empty
-  bool fromClone = false; // The clone controller owns initial sync setup.
+  QString notebookName; // optional, may be empty
+  QString rootFolder;   // optional, may be empty
 
   QVariantMap toVariantMap() const;
   static NotebookOpenEvent fromVariantMap(const QVariantMap &p_args);

@@ -121,8 +121,6 @@ void MarkdownEditorPage::loadInternal() {
 
   m_smartTableCheckBox->setChecked(markdownConfig.getSmartTableEnabled());
 
-  m_autoTagCompletionCheckBox->setChecked(markdownConfig.getAutoTagCompletionEnabled());
-
   m_autoNumberOrderedListsCheckBox->setChecked(markdownConfig.getAutoNumberOrderedListsEnabled());
 
   m_alignTableSourceCheckBox->setChecked(markdownConfig.getAlignTableSourceEnabled());
@@ -211,8 +209,6 @@ bool MarkdownEditorPage::saveInternal() {
   markdownConfig.setInactiveReaderTimeoutMinutes(m_inactiveReaderTimeoutMinutesSpinBox->value());
 
   markdownConfig.setSmartTableEnabled(m_smartTableCheckBox->isChecked());
-
-  markdownConfig.setAutoTagCompletionEnabled(m_autoTagCompletionCheckBox->isChecked());
 
   markdownConfig.setAutoNumberOrderedListsEnabled(m_autoNumberOrderedListsCheckBox->isChecked());
 
@@ -397,9 +393,8 @@ void MarkdownEditorPage::setupReadGroup() {
     m_inactiveReaderTimeoutMinutesSpinBox->setSuffix(tr(" min"));
     m_inactiveReaderTimeoutMinutesSpinBox->setSpecialValueText(tr("Never"));
     m_inactiveReaderTimeoutMinutesSpinBox->setToolTip(
-        tr("Unload hidden Markdown readers after this many minutes. Only the two most recently "
-           "hidden unencrypted readers stay loaded until then. Never disables both limits. "
-           "Unsaved text and undo history are preserved"));
+        tr("Release web view memory after the tab has been hidden for this many minutes; "
+           "returning reloads the current Markdown without losing unsaved text or undo history"));
 
     const QString label(tr("Unload inactive web view after"));
     cardLayout->addWidget(SettingsPageHelper::createSeparator(this));
@@ -535,20 +530,6 @@ void MarkdownEditorPage::setupEditGroup() {
 
     cardLayout->addWidget(SettingsPageHelper::createSeparator(this));
     cardLayout->addWidget(srcRow);
-  }
-
-  {
-    const QString label(tr("Suggest tags when typing #"));
-    m_autoTagCompletionCheckBox = WidgetsFactory::createCheckBox(label, this);
-    m_autoTagCompletionCheckBox->setObjectName(QStringLiteral("autoTagCompletionCheckBox"));
-    m_autoTagCompletionCheckBox->setToolTip(
-        tr("Automatically show matching tags from the current notebook"));
-    cardLayout->addWidget(SettingsPageHelper::createSeparator(this));
-    cardLayout->addWidget(SettingsPageHelper::createCheckBoxRow(
-        m_autoTagCompletionCheckBox, m_autoTagCompletionCheckBox->toolTip(), this));
-    addSearchItem(label, m_autoTagCompletionCheckBox->toolTip(), m_autoTagCompletionCheckBox);
-    connect(m_autoTagCompletionCheckBox, &QCheckBox::checkStateChanged, this,
-            &MarkdownEditorPage::pageIsChanged);
   }
 
   {

@@ -55,7 +55,6 @@ target_sources(vnote PRIVATE
     dashboardcontroller.cpp dashboardcontroller.h
     notificationrouter.cpp notificationrouter.h
     updatecontroller.cpp updatecontroller.h
-    themecontroller.cpp themecontroller.h
     locationinputsearchcontroller.cpp locationinputsearchcontroller.h
 )
 
