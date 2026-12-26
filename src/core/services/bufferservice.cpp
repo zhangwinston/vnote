@@ -1374,9 +1374,7 @@ void BufferService::dispatchContentReplacement(int p_token) {
       fail(tr("The note changed while preparing the replacement."));
       return;
     }
-    if (request->external &&
-        vxcore_notebook_check_transfer_state(
-            m_context, request->target.notebookId.toUtf8().constData()) != VXCORE_OK) {
+    if (request->external) {
       fail(tr("Resolve the pending notebook transfer before saving."),
            QStringLiteral("recovery_required"));
       return;
