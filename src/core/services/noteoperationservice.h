@@ -24,7 +24,6 @@ struct NoteOperationRequest {
   // Must be lifetime-safe and callable from any thread; never capture GUI objects.
   std::function<bool()> authorized;
   std::shared_ptr<std::atomic_bool> cancelled;
-  bool offline = false;
 };
 
 struct NoteOperationResult {
