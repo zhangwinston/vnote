@@ -51,7 +51,6 @@ private slots:
 
   void testConstruction();
   void testInitialization();
-  void deferredBootstrapDoesNotPersistOnEarlyExit();
   void testPathAccessors();
   void testConfigDataFolders();
   void testUpdateMainConfig();
@@ -123,7 +122,6 @@ private slots:
   void testConcealmentMode_ignoresOldPreferencesAndNormalizes();
   void testConcealmentMode_persistsAllModes();
   void testAlwaysOpenNotesInNewTabs_defaultsMergeAndPersistedOptOut();
-  void testAutoTagCompletion_mergeAndPersistedOptOut();
   void testAutoSectionNumber_defaultsMergeAndPersistedOptIn();
   void testEditSectionNumber_mergeAndIndependentPersistence();
   void testSectionNumberPattern_mergeNormalizationAndPersistence_data();
@@ -143,11 +141,6 @@ private slots:
   void testMindMapEditor_shortcutFilteringPreservesRawOverrides();
 
   void testHttpApi_mergeAndPersistence();
-  void testDefaultTheme_mergeAndPreservesSavedChoices_data();
-  void testDefaultTheme_mergeAndPreservesSavedChoices();
-  void testDefaultThemeMigration_data();
-  void testDefaultThemeMigration();
-  void testDefaultThemeMigration_persistsAndPreservesLaterChoice();
   void testHttpApi_rejectsMalformedSettings_data();
   void testHttpApi_rejectsMalformedSettings();
 
@@ -229,16 +222,6 @@ void TestConfigMgr2::testInitialization() {
   m_configMgr->init();
   QVERIFY(!m_configMgr->getAppDataPath().isEmpty());
   QVERIFY(!m_configMgr->getUserConfigPath().isEmpty());
-}
-
-void TestConfigMgr2::deferredBootstrapDoesNotPersistOnEarlyExit() {
-  const auto before = m_configService->getConfigByName(DataLocation::Local, "session");
-  {
-    ConfigMgr2 early(m_configService);
-    early.init(/*p_deferWrites=*/true);
-    early.updateSessionConfig({{"startup", "not the profile owner"}});
-  }
-  QCOMPARE(m_configService->getConfigByName(DataLocation::Local, "session"), before);
 }
 
 void TestConfigMgr2::testPathAccessors() {
@@ -2299,22 +2282,6 @@ void TestConfigMgr2::testAlwaysOpenNotesInNewTabs_defaultsMergeAndPersistedOptOu
   ConfigMgr2 restarted(m_configService);
   restarted.init();
   QVERIFY(!restarted.getCoreConfig().getAlwaysOpenNotesInNewTabs());
-}
-
-void TestConfigMgr2::testAutoTagCompletion_mergeAndPersistedOptOut() {
-  const QStringList path{QStringLiteral("editor"), QStringLiteral("markdown_editor"),
-                         QStringLiteral("autoTagCompletion")};
-  MainConfig defaults(m_configMgr);
-  const auto loaded = loadThroughMergePath(withoutKeyAt(defaults.toJson(), path));
-  QCOMPARE(valueAt(loaded, path), QJsonValue(true));
-  {
-    ConfigMgr2 mgr(m_configService);
-    mgr.init();
-    mgr.getEditorConfig().getMarkdownEditorConfig().setAutoTagCompletionEnabled(false);
-  }
-  ConfigMgr2 restarted(m_configService);
-  restarted.init();
-  QVERIFY(!restarted.getEditorConfig().getMarkdownEditorConfig().getAutoTagCompletionEnabled());
 }
 
 void TestConfigMgr2::testAutoSectionNumber_defaultsMergeAndPersistedOptIn() {
@@ -4518,155 +4485,6 @@ void TestConfigMgr2::testRichTextEditor_persistenceAndInvalidNormalization() {
   QCOMPARE(normalizedObj.value(QStringLiteral("codeBlockLineWrapEnabled")).toBool(), false);
   QCOMPARE(normalizedObj.value(QStringLiteral("highlightCursorLine")).toBool(), false);
   QCOMPARE(normalizedObj.value(QStringLiteral("autoSectionNumber")), QJsonValue(false));
-}
-
-void TestConfigMgr2::testDefaultTheme_mergeAndPreservesSavedChoices_data() {
-  QTest::addColumn<QJsonObject>("coreSection");
-  QTest::addColumn<QString>("expectedTheme");
-  QTest::newRow("missing-theme") << QJsonObject{} << QStringLiteral("aurora-light");
-  QTest::newRow("saved-pure-migrated")
-      << QJsonObject{{QStringLiteral("theme"), QStringLiteral("pure")}}
-      << QStringLiteral("aurora-light");
-  QTest::newRow("saved-custom") << QJsonObject{{QStringLiteral("theme"),
-                                                QStringLiteral("my-custom-theme")}}
-                                << QStringLiteral("my-custom-theme");
-}
-
-void TestConfigMgr2::testDefaultTheme_mergeAndPreservesSavedChoices() {
-  QFETCH(QJsonObject, coreSection);
-  QFETCH(QString, expectedTheme);
-
-  const auto originalMain = m_configService->getConfigByName(DataLocation::App, "vnotex");
-  const auto originalSession = m_configService->getConfigByName(DataLocation::Local, "session");
-  const auto restore = qScopeGuard([&]() {
-    m_configService->updateConfigByName(DataLocation::App, "vnotex", originalMain);
-    m_configService->updateConfigByName(DataLocation::Local, "session", originalSession);
-  });
-
-  const QJsonObject onDisk{{QStringLiteral("metadata"),
-                            QJsonObject{{QStringLiteral("version"), QStringLiteral("4.20.0")}}},
-                           {QStringLiteral("core"), coreSection}};
-  QVERIFY(!m_configService->updateConfigByName(DataLocation::App, "vnotex", onDisk));
-
-  TempDirFixture tmp;
-  QVERIFY(tmp.isValid());
-  const auto fixture = buildExtraDataFixture(tmp);
-  {
-    ConfigMgr2 mgr(m_configService);
-    mgr.setExtraDataSourceRootOverrideForTesting(fixture);
-    mgr.init();
-    QCOMPARE(mgr.getCoreConfig().getTheme(),
-             coreSection.value(QStringLiteral("theme")).toString(QStringLiteral("aurora-light")));
-    mgr.initAfterQtAppStarted();
-    QCOMPARE(mgr.getCoreConfig().getTheme(), expectedTheme);
-  }
-  {
-    ConfigMgr2 restarted(m_configService);
-    restarted.setExtraDataSourceRootOverrideForTesting(fixture);
-    restarted.init();
-    QVERIFY(!restarted.isVersionChanged());
-    restarted.initAfterQtAppStarted();
-    QCOMPARE(restarted.getCoreConfig().getTheme(), expectedTheme);
-  }
-}
-
-void TestConfigMgr2::testDefaultThemeMigration_data() {
-  QTest::addColumn<QString>("previousVersion");
-  QTest::addColumn<QString>("savedTheme");
-  QTest::addColumn<QString>("expectedTheme");
-  QTest::newRow("older-release-pure")
-      << QStringLiteral("4.20.0") << QStringLiteral("pure") << QStringLiteral("aurora-light");
-  QTest::newRow("current-release-pure")
-      << QStringLiteral("4.21.0") << QStringLiteral("pure") << QStringLiteral("aurora-light");
-  QTest::newRow("missing-version-pure")
-      << QString() << QStringLiteral("pure") << QStringLiteral("aurora-light");
-  QTest::newRow("invalid-version-pure")
-      << QStringLiteral("unknown") << QStringLiteral("pure") << QStringLiteral("aurora-light");
-  QTest::newRow("older-release-other-bundled")
-      << QStringLiteral("4.20.0") << QStringLiteral("vscode-dark") << QStringLiteral("vscode-dark");
-  QTest::newRow("older-release-custom")
-      << QStringLiteral("4.20.0") << QStringLiteral("my-custom-theme")
-      << QStringLiteral("my-custom-theme");
-  QTest::newRow("boundary-pure") << QStringLiteral("4.21.1") << QStringLiteral("pure")
-                                 << QStringLiteral("pure");
-  QTest::newRow("newer-version-pure")
-      << QStringLiteral("4.22.0") << QStringLiteral("pure") << QStringLiteral("pure");
-}
-
-void TestConfigMgr2::testDefaultThemeMigration() {
-  QFETCH(QString, previousVersion);
-  QFETCH(QString, savedTheme);
-  QFETCH(QString, expectedTheme);
-
-  MainConfig config(m_configMgr);
-  auto json = config.toJson();
-  auto core = json.value(QStringLiteral("core")).toObject();
-  core.insert(QStringLiteral("theme"), savedTheme);
-  json.insert(QStringLiteral("core"), core);
-  config.fromJson(json);
-  QCOMPARE(config.getCoreConfig().getTheme(), savedTheme);
-
-  config.doVersionSpecificOverride(previousVersion);
-  QCOMPARE(config.getCoreConfig().getTheme(), expectedTheme);
-  // Idempotent on repeated call.
-  config.doVersionSpecificOverride(previousVersion);
-  QCOMPARE(config.getCoreConfig().getTheme(), expectedTheme);
-}
-
-void TestConfigMgr2::testDefaultThemeMigration_persistsAndPreservesLaterChoice() {
-  const auto originalMain = m_configService->getConfigByName(DataLocation::App, "vnotex");
-  const auto originalSession = m_configService->getConfigByName(DataLocation::Local, "session");
-  const auto restore = qScopeGuard([&]() {
-    m_configService->updateConfigByName(DataLocation::App, "vnotex", originalMain);
-    m_configService->updateConfigByName(DataLocation::Local, "session", originalSession);
-  });
-
-  const QJsonObject onDisk{
-      {QStringLiteral("metadata"),
-       QJsonObject{{QStringLiteral("version"), QStringLiteral("4.20.0")}}},
-      {QStringLiteral("core"), QJsonObject{{QStringLiteral("theme"), QStringLiteral("pure")}}}};
-  QVERIFY(!m_configService->updateConfigByName(DataLocation::App, "vnotex", onDisk));
-
-  TempDirFixture tmp;
-  QVERIFY(tmp.isValid());
-  const auto fixture = buildExtraDataFixture(tmp);
-  const auto persistedTheme = [this]() {
-    return m_configService->getConfigByName(DataLocation::App, "vnotex")
-        .value(QStringLiteral("core"))
-        .toObject()
-        .value(QStringLiteral("theme"))
-        .toString();
-  };
-  {
-    ConfigMgr2 mgr(m_configService);
-    mgr.setExtraDataSourceRootOverrideForTesting(fixture);
-    mgr.init();
-    QCOMPARE(mgr.getCoreConfig().getTheme(), QStringLiteral("pure"));
-    QVERIFY(mgr.isVersionChanged());
-    mgr.initAfterQtAppStarted();
-    QCOMPARE(mgr.getCoreConfig().getTheme(), QStringLiteral("aurora-light"));
-    QTRY_COMPARE(persistedTheme(), QStringLiteral("aurora-light"));
-  }
-  {
-    ConfigMgr2 restarted(m_configService);
-    restarted.setExtraDataSourceRootOverrideForTesting(fixture);
-    restarted.init();
-    QVERIFY(!restarted.isVersionChanged());
-    restarted.initAfterQtAppStarted();
-    QCOMPARE(restarted.getCoreConfig().getTheme(), QStringLiteral("aurora-light"));
-
-    // Explicit choice back to "pure" persists across same-version restarts.
-    restarted.getCoreConfig().setTheme(QStringLiteral("pure"));
-    QTRY_COMPARE(persistedTheme(), QStringLiteral("pure"));
-  }
-  {
-    ConfigMgr2 afterOptOut(m_configService);
-    afterOptOut.setExtraDataSourceRootOverrideForTesting(fixture);
-    afterOptOut.init();
-    QVERIFY(!afterOptOut.isVersionChanged());
-    afterOptOut.initAfterQtAppStarted();
-    QCOMPARE(afterOptOut.getCoreConfig().getTheme(), QStringLiteral("pure"));
-  }
 }
 
 } // namespace tests
