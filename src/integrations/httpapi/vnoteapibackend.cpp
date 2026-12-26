@@ -446,7 +446,7 @@ struct VNoteApiBackend::Impl {
       }
       if (!folder) {
         std::error_code ec;
-        if (std::filesystem::hard_link_count(QFileInfo(absolute).filesystemFilePath(), ec) != 1 ||
+        if (std::filesystem::hard_link_count(QFileInfo(absolute).filePath(), ec) != 1 ||
             ec)
           return false;
       }

@@ -578,7 +578,7 @@ CommentService::SiblingStore CommentService::siblingStoreState(const QString &p_
   // or replaced. An inspection failure is not evidence of a free name either.
   namespace fs = std::filesystem;
   std::error_code error;
-  const auto status = fs::symlink_status(QFileInfo(p_storePath).filesystemFilePath(), error);
+  const auto status = fs::symlink_status(QFileInfo(p_storePath).filePath(), error);
   if (status.type() == fs::file_type::not_found)
     return SiblingStore::Missing;
   return fs::is_regular_file(status) ? SiblingStore::File : SiblingStore::Unsafe;
