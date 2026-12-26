@@ -14,12 +14,6 @@
 
 namespace vnotex {
 
-struct TagEdit {
-  enum class Kind { Create, Delete, Add, Remove };
-  Kind kind;
-  QString notebookId, name, filePath, fileId;
-};
-
 // Service layer for tag operations. Wraps VxCore C API.
 class TagCoreService : public QObject, private Noncopyable {
   Q_OBJECT
@@ -30,14 +24,9 @@ public:
   ~TagCoreService();
 
   bool createTag(const QString &p_notebookId, const QString &p_tagName);
-  bool createTags(const QString &p_notebookId, const QStringList &p_names);
   bool createTagPath(const QString &p_notebookId, const QString &p_tagPath);
   bool deleteTag(const QString &p_notebookId, const QString &p_tagName);
-  QVector<TagRecord> listTags(const QString &p_notebookId, VxCoreError *p_error = nullptr) const;
-  // Optional incremental refresh for the explorer.
-  QVector<TagRecord> listIndexedTags(const QString &p_notebookId, bool *p_pending = nullptr) const;
-  QVector<TagSourceCounts> tagSources(const QString &p_notebookId, const QByteArray &p_fileIdsJson,
-                                      bool &p_pending) const;
+  QVector<TagRecord> listTags(const QString &p_notebookId) const;
   // Direct note associations for every indexed tag; absent records remain unknown.
   QVector<TagCountRecord> countFilesByTag(const QString &p_notebookId) const;
   bool moveTag(const QString &p_notebookId, const QString &p_tagName, const QString &p_parentTag);
@@ -57,9 +46,6 @@ public:
   static QVector<TagRecord> tagsFromView(const VxCoreTagListView &p_view);
   static QVector<TagCountRecord> tagCountsFromView(const VxCoreTagCountsView &p_view);
   static QVector<TagFileMatch> tagFilesFromView(const VxCoreTagFileResultView &p_view);
-
-protected:
-  VxCoreError editTagChecked(const TagEdit &p_edit, const QStringList &p_busyPaths);
 
 private:
   // Check context validity before operations.

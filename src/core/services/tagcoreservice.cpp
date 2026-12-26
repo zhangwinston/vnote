@@ -36,21 +36,6 @@ bool TagCoreService::createTag(const QString &p_notebookId, const QString &p_tag
   return true;
 }
 
-bool TagCoreService::createTags(const QString &p_notebookId, const QStringList &p_names) {
-  if (p_names.size() == 1 && !p_names.first().contains(QChar::Null)) {
-    return createTag(p_notebookId, p_names.first());
-  }
-  if (!checkContext())
-    return false;
-  const auto json =
-      QJsonDocument(QJsonArray::fromStringList(p_names)).toJson(QJsonDocument::Compact);
-  const auto error =
-      vxcore_tag_create_many(m_context, p_notebookId.toUtf8().constData(), json.constData());
-  if (error != VXCORE_OK)
-    qWarning() << "createTags failed:" << vxcore_error_message(error);
-  return error == VXCORE_OK;
-}
-
 bool TagCoreService::createTagPath(const QString &p_notebookId, const QString &p_tagPath) {
   if (!checkContext()) {
     return false;
@@ -79,37 +64,13 @@ bool TagCoreService::deleteTag(const QString &p_notebookId, const QString &p_tag
   return true;
 }
 
-VxCoreError TagCoreService::editTagChecked(const TagEdit &p_edit, const QStringList &p_busyPaths) {
-  if (!checkContext())
-    return VXCORE_ERR_NOT_INITIALIZED;
-  if (p_edit.name.contains(QChar::Null) || p_edit.notebookId.contains(QChar::Null) ||
-      p_edit.filePath.contains(QChar::Null) || p_edit.fileId.contains(QChar::Null))
-    return VXCORE_ERR_INVALID_PARAM;
-  const auto notebook = p_edit.notebookId.toUtf8();
-  const auto tag = p_edit.name.toUtf8();
-  const auto busy =
-      QJsonDocument(QJsonArray::fromStringList(p_busyPaths)).toJson(QJsonDocument::Compact);
-  using Kind = TagEdit::Kind;
-  const bool definition = p_edit.kind == Kind::Create || p_edit.kind == Kind::Delete;
-  const bool add = p_edit.kind == Kind::Create || p_edit.kind == Kind::Add;
-  return vxcore_tag_edit_checked(m_context, notebook.constData(), tag.constData(),
-                                 definition ? nullptr : p_edit.filePath.toUtf8().constData(),
-                                 definition ? nullptr : p_edit.fileId.toUtf8().constData(), add,
-                                 busy.constData());
-}
-
-QVector<TagRecord> TagCoreService::listTags(const QString &p_notebookId,
-                                            VxCoreError *p_error) const {
+QVector<TagRecord> TagCoreService::listTags(const QString &p_notebookId) const {
   if (!checkContext()) {
-    if (p_error)
-      *p_error = VXCORE_ERR_NOT_INITIALIZED;
     return {};
   }
 
   VxCoreTagList *raw = nullptr;
   const auto error = vxcore_tag_list_typed(m_context, p_notebookId.toUtf8().constData(), &raw);
-  if (p_error)
-    *p_error = error;
   const std::unique_ptr<VxCoreTagList, decltype(&vxcore_tag_list_free)> owner(raw,
                                                                               vxcore_tag_list_free);
   if (error != VXCORE_OK) {
@@ -118,61 +79,6 @@ QVector<TagRecord> TagCoreService::listTags(const QString &p_notebookId,
   }
 
   return tagsFromView(*vxcore_tag_list_view(owner.get()));
-}
-
-QVector<TagRecord> TagCoreService::listIndexedTags(const QString &p_notebookId,
-                                                   bool *p_pending) const {
-  if (p_pending)
-    *p_pending = false;
-  if (!checkContext())
-    return {};
-  VxCoreTagList *raw = nullptr;
-  size_t explicitCount = 0;
-  const auto error = vxcore_tag_list_indexed_typed(m_context, p_notebookId.toUtf8().constData(),
-                                                   p_pending != nullptr, &explicitCount, &raw);
-  const std::unique_ptr<VxCoreTagList, decltype(&vxcore_tag_list_free)> owner(raw,
-                                                                              vxcore_tag_list_free);
-  if (error != VXCORE_OK) {
-    qWarning() << "Tag index refresh failed:" << error;
-    return listTags(p_notebookId);
-  }
-  if (!raw) {
-    *p_pending = true;
-    return {};
-  }
-  auto tags = tagsFromView(*vxcore_tag_list_view(raw));
-  for (auto i = static_cast<qsizetype>(explicitCount); i < tags.size(); ++i) {
-    tags[i].m_implicit = true;
-  }
-  return tags;
-}
-
-QVector<TagSourceCounts> TagCoreService::tagSources(const QString &p_notebookId,
-                                                    const QByteArray &p_fileIdsJson,
-                                                    bool &p_pending) const {
-  p_pending = false;
-  VxCoreTagSources *raw = nullptr;
-  const auto error = vxcore_tag_sources_typed(m_context, p_notebookId.toUtf8().constData(),
-                                              p_fileIdsJson.constData(), &raw);
-  const std::unique_ptr<VxCoreTagSources, decltype(&vxcore_tag_sources_free)> owner(
-      raw, vxcore_tag_sources_free);
-  if (error != VXCORE_OK) {
-    qWarning() << "Cannot read Markdown tag sources:" << vxcore_error_message(error);
-    return {};
-  }
-  if (!raw) {
-    p_pending = true;
-    return {};
-  }
-  const auto &view = *vxcore_tag_sources_view(raw);
-  QVector<TagSourceCounts> sources;
-  sources.reserve(static_cast<qsizetype>(view.tag_count));
-  for (size_t i = 0; i < view.tag_count; ++i) {
-    const auto &tag = view.tags[i];
-    sources.append({fromUtf8(tag.name), int(tag.inline_count), int(tag.yaml_count),
-                    int(tag.markdown_count), int(tag.manual_overlap)});
-  }
-  return sources;
 }
 
 QVector<TagRecord> TagCoreService::tagsFromView(const VxCoreTagListView &p_view) {
