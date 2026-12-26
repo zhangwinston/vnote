@@ -64,7 +64,10 @@ set(SERVICES_SOURCES
   ${CMAKE_SOURCE_DIR}/src/imagehost/customcommandprovider.cpp
   ${CMAKE_SOURCE_DIR}/src/imagehost/githubprovider.cpp
   ${CMAKE_SOURCE_DIR}/src/imagehost/giteeprovider.cpp
-)
+
+
+      ${CMAKE_SOURCE_DIR}/src/core/storageownership.cpp
+      ${CMAKE_SOURCE_DIR}/src/core/storageownership.h)
 
 set(SERVICES_HEADERS
   buffer2.h
