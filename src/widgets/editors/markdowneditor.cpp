@@ -75,7 +75,6 @@
 #include "imagelinklookup.h"
 #include "linkinsertutils.h"
 #include "markdowntablehelper.h"
-#include "markdowntagcompleter.h"
 #include "previewhelper.h"
 
 using namespace vnotex;
@@ -477,9 +476,6 @@ void MarkdownEditor::setBuffer2(Buffer2 *p_buffer) {
   }
   m_buffer2 = p_buffer;
   m_protectedBuffer = p_buffer && p_buffer->isEncrypted();
-  abortCompletion();
-  m_tagCompleter.reset();
-  updateTagCompletion();
   if (m_protectedBuffer) {
     m_protectedLockConnection =
         connect(m_services.get<BufferService>()->asQObject(), SIGNAL(protectedLockingChanged(bool)),
@@ -2202,24 +2198,8 @@ void MarkdownEditor::fetchImagesToLocalAndReplace(QString &p_text) {
   proDlg.setValue(infos.size());
 }
 
-void MarkdownEditor::updateTagCompletion() {
-  if (!m_config.getAutoTagCompletionEnabled()) {
-    if (m_tagCompleter) {
-      abortCompletion();
-      m_tagCompleter.reset();
-    }
-    return;
-  }
-  if (!m_tagCompleter && m_buffer2 && m_buffer2->isValid() && !m_protectedBuffer &&
-      !m_buffer2->isReadOnly() && !m_buffer2->isMemoryBacked() && m_buffer2->nodeId().isValid()) {
-    m_tagCompleter.reset(
-        new MarkdownTagCompleter(m_services, this, m_buffer2->nodeId().notebookId));
-  }
-}
-
 void MarkdownEditor::updateFromConfig(bool p_initialized) {
   zoom(m_services.get<ConfigMgr2>()->getSessionConfig().getTextEditorZoomDelta());
-  updateTagCompletion();
 
   if (p_initialized) {
     getHighlighter()->updateHighlight();
