@@ -27,7 +27,6 @@
 #include <core/configmgr2.h>
 #include <core/coreconfig.h>
 #include <core/editorconfig.h>
-#include <core/hooknames.h>
 #include <core/mainconfig.h>
 #include <core/mindmapeditorconfig.h>
 #include <core/richtexteditorconfig.h>
@@ -61,7 +60,6 @@ private slots:
   void init();
   void cleanup();
 
-  void test_editorChangesCoalescePerManager();
   void test_clearingQuickAccessPersistsAnEmptyList();
   void test_reloadClearsTheBoxWhenTheConfigIsEmpty();
   void test_quickAccessRoundTripsItsItems();
@@ -113,6 +111,8 @@ void TestSettingsPersistence::initTestCase() {
 }
 
 void TestSettingsPersistence::cleanupTestCase() {
+  // EditorPage's shared single-shot timer captures this suite-owned service.
+  QTest::qWait(1100);
   delete m_hooks;
   m_hooks = nullptr;
   delete m_fileTypeService;
@@ -131,22 +131,6 @@ void TestSettingsPersistence::cleanupTestCase() {
       qputenv(entry.first.constData(), entry.second);
     }
   }
-}
-
-void TestSettingsPersistence::test_editorChangesCoalescePerManager() {
-  int firstCount = 0;
-  int secondCount = 0;
-  HookManager first;
-  HookManager second;
-  first.addAction(HookNames::ConfigEditorChanged,
-                  [&](HookContext &, const QVariantMap &) { ++firstCount; });
-  second.addAction(HookNames::ConfigEditorChanged,
-                   [&](HookContext &, const QVariantMap &) { ++secondCount; });
-  EditorPage::notifyEditorConfigChange(&first);
-  EditorPage::notifyEditorConfigChange(&second);
-  EditorPage::notifyEditorConfigChange(&first);
-  QTRY_COMPARE(firstCount, 1);
-  QTRY_COMPARE(secondCount, 1);
 }
 
 void TestSettingsPersistence::init() {

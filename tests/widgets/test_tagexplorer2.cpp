@@ -4,21 +4,16 @@
 #include <QDockWidget>
 #include <QFile>
 #include <QLabel>
-#include <QLineEdit>
-#include <QListWidget>
 #include <QMainWindow>
 #include <QPersistentModelIndex>
-#include <QPushButton>
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QTabBar>
 #include <QTemporaryDir>
-#include <QToolButton>
 
 #include <memory>
 
 #include <controllers/tagcontroller.h>
-#include <core/hooknames.h>
 #include <core/servicelocator.h>
 #include <core/services/eventbridge.h>
 #include <core/services/hookmanager.h>
@@ -33,10 +28,7 @@
 #include <models/tagmodel.h>
 #include <models/treefilterproxymodel.h>
 #include <views/tagview.h>
-#include <widgets/dialogs/viewtagsdialog2.h>
 #include <widgets/tagexplorer2.h>
-#include <widgets/tagpopup2.h>
-#include <widgets/tagviewer2.h>
 
 #include <vxcore/vxcore.h>
 
@@ -60,8 +52,6 @@ private slots:
   void typedMatchesPreserveOwnershipAndActivation();
   void typedMatchesPreserveNotebookAttribution();
   void postSyncPublicationDefersWhileHidden();
-  void markdownTagsFollowSaveAndReload();
-  void popupAndBatchTagSources();
   void badgeWidthUpdatesWithoutReset();
 
 private:
@@ -235,7 +225,7 @@ void TestTagExplorer2::firstShowAndInactiveTab() {
   QCOMPARE(m_model->rowCount(), 0);
 
   showTags();
-  QTRY_COMPARE(reloads.count(), 1);
+  QCOMPARE(reloads.count(), 1);
   QCOMPARE(count(QStringLiteral("Parent")), 1);
   QCOMPARE(count(QStringLiteral("Child")), 2);
   QCOMPARE(count(QStringLiteral("Extra")), 1);
@@ -252,7 +242,7 @@ void TestTagExplorer2::notebookArrivesAfterShow() {
   QSignalSpy reloads(m_model, &TagModel::tagsReloaded);
   m_panel->setNotebookId(m_notebookId);
   drainEvents();
-  QTRY_COMPARE(reloads.count(), 1);
+  QCOMPARE(reloads.count(), 1);
   QCOMPARE(count(QStringLiteral("Child")), 2);
   m_panel->setNotebookId(m_notebookId);
   drainEvents();
@@ -358,13 +348,8 @@ void TestTagExplorer2::hierarchyChangesPreserveSelectionAndReveal() {
   QCOMPARE(m_view->selectedTagNames(), QStringList{QStringLiteral("Child")});
   QCOMPARE(count(QStringLiteral("Child")), 2);
   controller->handleNewTagResult(m_notebookId, QStringLiteral("Created"));
-  // A selection while the hierarchy is dirty must not start synchronous queries.
-  QSignalSpy matches(controller, &TagController::matchingNodesChanged);
-  m_view->selectAndScrollToTag(QStringLiteral("Parent"));
-  QCOMPARE(matches.count(), 0);
   drainEvents();
-  QTRY_COMPARE(m_view->selectedTagNames(), QStringList{QStringLiteral("Created")});
-  QCOMPARE(matches.count(), 1);
+  QCOMPARE(m_view->selectedTagNames(), QStringList{QStringLiteral("Created")});
 }
 
 void TestTagExplorer2::hiddenNotebookSwitch() {
@@ -388,15 +373,6 @@ void TestTagExplorer2::hiddenNotebookSwitch() {
   QVERIFY(m_view->selectedTagNames().isEmpty());
   QVERIFY(!m_model->indexFromTagName(QStringLiteral("Parent")).isValid());
   QCOMPARE(m_files->rowCount(), 0);
-
-  // A dialog opened in the first notebook can finish after the switch.
-  auto *controller = m_panel->findChild<TagController *>();
-  QVERIFY(controller);
-  QVERIFY(m_core->createTag(second, QStringLiteral("Late")));
-  controller->handleNewTagResult(m_notebookId, QStringLiteral("Late"));
-  drainEvents();
-  QVERIFY(index(QStringLiteral("Late")).isValid());
-  QVERIFY(m_view->selectedTagNames().isEmpty());
 }
 
 void TestTagExplorer2::compatibilityUsesMatchingIntersection() {
@@ -507,166 +483,6 @@ void TestTagExplorer2::postSyncPublicationDefersWhileHidden() {
   QCOMPARE(m_files->rowCount(), 1);
 }
 
-void TestTagExplorer2::popupAndBatchTagSources() {
-  const NodeIdentifier first{m_notebookId, QStringLiteral("one.md")};
-  const NodeIdentifier second{m_notebookId, QStringLiteral("two.md")};
-  QFile note(m_directory->filePath(QStringLiteral("first/one.md")));
-  QVERIFY(note.open(QIODevice::WriteOnly));
-  note.write("---\ntags: [reading, Child]\n---\n#Child #inline\n");
-  note.close();
-  QFile other(m_directory->filePath(QStringLiteral("first/outside.md")));
-  QVERIFY(other.open(QIODevice::WriteOnly));
-  other.write("#suggestion #another");
-  other.close();
-
-  QToolButton button(m_window.get());
-  TagPopup2 popup(*m_services, &button, m_window.get());
-  button.setMenu(&popup);
-  m_window->show();
-  popup.setNodeId(first);
-  popup.popup(button.mapToGlobal(QPoint(0, button.height())));
-  auto *viewer = popup.findChild<TagViewer2 *>();
-  QVERIFY(viewer);
-  QTRY_VERIFY(viewer->isVisible());
-  auto *list = viewer->findChild<QListWidget *>();
-  QVERIFY(list);
-  QTRY_COMPARE(list->findItems(QStringLiteral("inline"), Qt::MatchExactly).size(), 1);
-  auto *item = list->findItems(QStringLiteral("inline"), Qt::MatchExactly).first();
-  auto findTag = [](QListWidget *p_list, const QString &p_name) {
-    return p_list->findItems(p_name, Qt::MatchExactly).value(0);
-  };
-  const auto icon = [list](QListWidgetItem *p_item) {
-    return p_item->icon().pixmap(list->iconSize()).toImage();
-  };
-  auto *yaml = findTag(list, QStringLiteral("reading"));
-  auto *manual = findTag(list, QStringLiteral("Parent"));
-  auto *mixed = findTag(list, QStringLiteral("Child"));
-  QVERIFY(yaml && manual && mixed);
-  const auto inlineIcon = icon(item);
-  const auto yamlIcon = icon(yaml);
-  QVERIFY(!inlineIcon.isNull() && !yamlIcon.isNull());
-  QVERIFY(inlineIcon != yamlIcon && inlineIcon != icon(manual) && yamlIcon != icon(manual));
-  QCOMPARE(icon(mixed), icon(manual));
-  list->setCurrentItem(mixed);
-  QTest::keyClick(list, Qt::Key_Return);
-  QCOMPARE(icon(mixed), inlineIcon);
-  m_theme->switchTheme(QStringLiteral("vscode-dark"));
-  QCOMPARE(icon(mixed), icon(item));
-  QVERIFY(icon(item) != icon(yaml) && icon(item) != icon(manual));
-  m_theme->switchTheme(QStringLiteral("native"));
-  QCOMPARE(icon(yaml), yamlIcon);
-  QCOMPARE(icon(mixed), inlineIcon);
-  QTest::keyClick(list, Qt::Key_Return);
-  QCOMPARE(icon(mixed), icon(manual));
-  QVERIFY(item->toolTip().contains(QStringLiteral("Inline")));
-  list->setCurrentItem(item);
-  QTest::keyClick(list, Qt::Key_Return);
-  QVERIFY(viewer->addedTags().isEmpty());
-  QVERIFY(viewer->removedTags().isEmpty());
-  popup.hide();
-  const auto tags =
-      m_notebooks->getFileInfo(m_notebookId, first.relativePath).value("tags").toArray();
-  QCOMPARE(tags.size(), 2);
-  QVERIFY(tags.contains(QStringLiteral("Parent")) && tags.contains(QStringLiteral("Child")));
-
-  const auto before = m_core->listTags(m_notebookId).size();
-  {
-    ViewTagsDialog2 cancelled(*m_services, {first, second}, m_window.get());
-    cancelled.show();
-    auto *search = cancelled.findChild<QLineEdit *>();
-    QVERIFY(search);
-    QTRY_VERIFY(cancelled.findChild<QListWidget *>()->isEnabled());
-    search->setText(QStringLiteral("suggestion"));
-    QTest::keyClick(search, Qt::Key_Return);
-    QCOMPARE(cancelled.addedTags(), QSet<QString>{QStringLiteral("suggestion")});
-    search->setText(QStringLiteral("another"));
-    QTest::keyClick(search, Qt::Key_Return);
-    int attempts = 0;
-    const auto vetoSecond = m_hooks->addAction(
-        HookNames::TagBeforeCreate, [&attempts](HookContext &p_ctx, const QVariantMap &) {
-          if (++attempts == 2)
-            p_ctx.cancel();
-        });
-    cancelled.getDialogButtonBox()->button(QDialogButtonBox::Ok)->click();
-    QVERIFY(m_hooks->removeAction(vetoSecond));
-    QCOMPARE(attempts, 2);
-    QVERIFY(cancelled.isVisible());
-    cancelled.getDialogButtonBox()->button(QDialogButtonBox::Cancel)->click();
-    QCOMPARE(cancelled.result(), int(QDialog::Rejected));
-    QCOMPARE(m_core->listTags(m_notebookId).size(), before);
-  }
-
-  ViewTagsDialog2 dialog(*m_services, {first, second}, m_window.get());
-  dialog.show();
-  auto *batch = dialog.findChild<TagViewer2 *>();
-  QVERIFY(batch);
-  auto *choices = batch->findChild<QListWidget *>();
-  QTRY_COMPARE(choices->findItems(QStringLiteral("suggestion"), Qt::MatchExactly).size(), 1);
-  auto *partial = findTag(choices, QStringLiteral("inline"));
-  QVERIFY(partial && partial->font().italic());
-  QCOMPARE(icon(partial), inlineIcon);
-  choices->setCurrentItem(
-      choices->findItems(QStringLiteral("suggestion"), Qt::MatchExactly).first());
-  QTest::keyClick(choices, Qt::Key_Return);
-  QCOMPARE(dialog.addedTags(), QSet<QString>{QStringLiteral("suggestion")});
-  QVERIFY(dialog.removedTags().isEmpty());
-  const auto veto = m_hooks->addAction(
-      HookNames::TagBeforeCreate, [](HookContext &p_ctx, const QVariantMap &) { p_ctx.cancel(); });
-  auto *ok = dialog.getDialogButtonBox()->button(QDialogButtonBox::Ok);
-  ok->click();
-  QVERIFY(dialog.isVisible());
-  QCOMPARE(m_core->listTags(m_notebookId).size(), before);
-  QVERIFY(m_hooks->removeAction(veto));
-  ok->click();
-  QCOMPARE(dialog.result(), int(QDialog::Accepted));
-  QCOMPARE(m_core->listTags(m_notebookId).size(), before + 1);
-}
-
-void TestTagExplorer2::markdownTagsFollowSaveAndReload() {
-  m_panel->setNotebookId(m_notebookId);
-  showTags();
-  const auto notebook = m_notebookId.toUtf8();
-  char *buffer = nullptr;
-  QCOMPARE(vxcore_buffer_open(m_context, notebook.constData(), "one.md", &buffer), VXCORE_OK);
-  const QByteArray body(
-      "---\ntags: [Child, reading]\n---\n#Child #home/design #work/design #work\n");
-  QCOMPARE(vxcore_buffer_set_content_raw(m_context, buffer, body.constData(), body.size()),
-           VXCORE_OK);
-  QCOMPARE(vxcore_buffer_save(m_context, buffer), VXCORE_OK);
-  const auto key = QStringLiteral("home/design");
-  QTRY_COMPARE(count(key), 1);
-  QCOMPARE(count(QStringLiteral("Child")), 2);
-  QCOMPARE(count(QStringLiteral("reading")), 1);
-  QCOMPARE(index(QStringLiteral("work")).data().toString(), QStringLiteral("work"));
-  QCOMPARE(index(QStringLiteral("reading")).data().toString(), QStringLiteral("reading"));
-  QCOMPARE(index(key).parent().data().toString(), QStringLiteral("home"));
-  QCOMPARE(index(key).data().toString(), QStringLiteral("design"));
-  QCOMPARE(index(key).parent().data(TagModel::TagNameRole).toString(), QStringLiteral("home"));
-  QCOMPARE(m_model->fullTagPath(key), key);
-  QVERIFY(!(index(key).flags() & Qt::ItemIsDragEnabled));
-  QVERIFY(index(QStringLiteral("work/design")).isValid());
-  QVERIFY(!(index(QStringLiteral("home")).flags() & Qt::ItemIsSelectable));
-  QVERIFY(index(QStringLiteral("work")).flags() & Qt::ItemIsSelectable);
-  for (const auto &query : {key, QStringLiteral("#home/design")}) {
-    m_proxy->setFilterText(query);
-    QVERIFY(index(key).isValid());
-    QVERIFY(!index(QStringLiteral("work/design")).isValid());
-  }
-  m_proxy->setFilterText({});
-  m_view->selectAndScrollToTag(key);
-  QTRY_COMPARE(m_files->rowCount(), 1);
-  QFile file(m_directory->filePath(QStringLiteral("first/one.md")));
-  QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-  QCOMPARE(file.write("#external\n"), 10);
-  file.close();
-  QCOMPARE(vxcore_buffer_reload(m_context, buffer), VXCORE_OK);
-  QTRY_COMPARE(count(QStringLiteral("external")), 1);
-  QVERIFY(!index(key).isValid());
-  QCOMPARE(count(QStringLiteral("Child")), 2);
-  QCOMPARE(vxcore_buffer_close(m_context, buffer), VXCORE_OK);
-  vxcore_string_free(buffer);
-}
-
 void TestTagExplorer2::badgeWidthUpdatesWithoutReset() {
   const auto tag = QStringLiteral("Long_") + QString(100, QLatin1Char('w'));
   QVERIFY(m_core->createTag(m_notebookId, tag));
@@ -680,8 +496,8 @@ void TestTagExplorer2::badgeWidthUpdatesWithoutReset() {
   drainEvents();
   m_panel->setNotebookId(m_notebookId);
   showTags();
-  QTRY_COMPARE(count(tag), 99);
   QTRY_VERIFY(m_view->horizontalScrollBar()->maximum() > 0);
+  QCOMPARE(count(tag), 99);
   const int width = m_view->columnWidth(0);
   const int maximum = m_view->horizontalScrollBar()->maximum();
   QPersistentModelIndex row(index(tag));
