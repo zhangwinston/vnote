@@ -2,7 +2,7 @@ add_library(vnote_owneripc_wire STATIC
   peer.cpp peer.h protocol.cpp protocol.h management.h
 )
 target_include_directories(vnote_owneripc_wire PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(vnote_owneripc_wire PUBLIC Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Network)
+target_link_libraries(vnote_owneripc_wire PUBLIC Qt6::Core Qt6::Network)
 if(WIN32)
   target_link_libraries(vnote_owneripc_wire PRIVATE advapi32)
 endif()

@@ -14,4 +14,4 @@ add_executable(vnote-cli
 target_compile_features(vnote-cli PRIVATE cxx_std_17)
 target_compile_definitions(vnote-cli PRIVATE VNOTE_CLI_VERSION="${PROJECT_VERSION}")
 target_link_libraries(vnote-cli PRIVATE vnote_owner_management
-    Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Network)
+    Qt6::Core Qt6::Network)
