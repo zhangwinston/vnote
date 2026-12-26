@@ -639,7 +639,7 @@ struct ApiServer::Impl {
                                                   QCryptographicHash::Sha256)
               .toHex();
         };
-        if (authHeader.last(64) == mac("client")) {
+        if (authHeader.right(64) == mac("client")) {
           if (p_headersOnly)
             return std::nullopt;
           HttpResponse response;
