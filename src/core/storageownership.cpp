@@ -177,7 +177,7 @@ struct StorageOwnership::State {
     }
     // Resolve symlinks/junctions in the existing prefix even for a not-yet-created destination.
     std::error_code error;
-    const auto absolute = fs::absolute(QFileInfo(p_path).filesystemFilePath(), error);
+    const auto absolute = fs::absolute(QFileInfo(p_path).filePath(), error);
     if (error) {
       return {};
     }
