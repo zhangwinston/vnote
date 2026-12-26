@@ -107,7 +107,6 @@ public:
     QString m_relativePath;
     bool m_isFolder = false;
     QHash<quint64, quint64> m_participantGenerations;
-    quint64 m_nextSequence = 0;
     QHash<QString, quint64> m_jobGenerations;
   };
 
@@ -199,13 +198,6 @@ public:
 
   bool isFlushCheckpointCurrent(const FlushCheckpoint &p_checkpoint) const;
 
-  // A successful flush drains the FIFO, but does not prove that a particular
-  // move ran. Check the old file's queue against its pre-rename checkpoint.
-  bool movedStoreSince(const FlushCheckpoint &p_before, const QString &p_destination) const;
-
-  enum class SiblingStore { Missing, File, Unsafe };
-  static SiblingStore siblingStoreState(const QString &p_storePath);
-
   // GUI-thread lookup only: preserves participant drafts and unfinished writes
   // without invoking flush callbacks or waiting for comment workers.
   QStringList syncProtectedPaths(const QString &p_notebookId) const;
@@ -248,8 +240,6 @@ private:
     // Save only.
     QByteArray m_payload;
     quint64 m_generation = 0;
-
-    // Save or Move.
     quint64 m_sequence = 0;
 
     // Move only: the destination sidecar.
@@ -270,10 +260,6 @@ private:
     quint64 m_latestCompletedGeneration = 0;
     bool m_latestCompletedOk = true;
     QString m_latestError;
-    // Separate from save generations: a move must neither certify a failed
-    // save nor permanently poison flushes of a later note at the same path.
-    quint64 m_lastMoveSequence = 0;
-    QString m_movedTo;
   };
 
   static QString jobKey(const NodeIdentifier &p_nodeId);

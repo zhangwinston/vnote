@@ -5,7 +5,6 @@
 #include <core/hookevents.h>
 #include <core/hooknames.h>
 #include <core/services/hookmanager.h>
-#include <core/services/notebookiogate.h>
 
 using namespace vnotex;
 
@@ -18,103 +17,42 @@ TagService::~TagService() {}
 
 QObject *TagService::asQObject() { return this; }
 
-VxCoreError TagService::editTagChecked(const TagEdit &p_edit, NotebookIoGate &p_gate,
-                                       const EditGuard &p_guard) {
-  if (!p_guard)
-    return VXCORE_ERR_INVALID_PARAM;
-  return applyEdit(p_edit, &p_gate, p_guard);
-}
-
-VxCoreError TagService::applyEdit(const TagEdit &p_edit, NotebookIoGate *p_gate,
-                                  const EditGuard &p_guard) {
-  using Kind = TagEdit::Kind;
-  const auto &book = p_edit.notebookId;
-  const auto &name = p_edit.name;
-  const auto commit = [&]() -> VxCoreError {
-    if (p_gate) {
-      NotebookIoGate::ScopedTryLock lock(*p_gate, book, 250);
-      if (!lock.isLocked())
-        return VXCORE_ERR_BUSY;
-      QStringList busy;
-      const auto error = p_guard(busy);
-      return error == VXCORE_OK ? TagCoreService::editTagChecked(p_edit, busy) : error;
-    }
-
-    // Interactive callers already own their editor state and use path-based edits.
-    bool ok = false;
-    switch (p_edit.kind) {
-    case Kind::Create:
-      ok = TagCoreService::createTags(book, {name});
-      break;
-    case Kind::Delete:
-      ok = TagCoreService::deleteTag(book, name);
-      break;
-    case Kind::Add:
-      ok = TagCoreService::tagFile(book, p_edit.filePath, name);
-      break;
-    case Kind::Remove:
-      ok = TagCoreService::untagFile(book, p_edit.filePath, name);
-      break;
-    }
-    return ok ? VXCORE_OK : VXCORE_ERR_UNKNOWN;
-  };
-
-  const auto run = [&](const auto &event, const QString &before, const QString &after) {
-    HookContext context;
-    const auto args = event.toVariantMap();
-    if (m_hookMgr->doAction(before, args, &context) || (p_gate && context.hasFailed()))
-      return VXCORE_ERR_CANCELLED;
-    auto error = commit();
-    if (error == VXCORE_OK) {
-      m_hookMgr->doAction(after, args, &context);
-      if (p_gate && context.hasFailed())
-        error = VXCORE_ERR_MUTATION_RECOVERY_REQUIRED;
-    }
-    if (error == VXCORE_OK || error == VXCORE_ERR_MUTATION_RECOVERY_REQUIRED)
-      emit tagsChanged(book);
-    return error;
-  };
-  if (p_edit.kind == Kind::Create || p_edit.kind == Kind::Delete) {
-    const bool create = p_edit.kind == Kind::Create;
-    const TagOperationEvent event{
-        book, name, {}, create ? QStringLiteral("create") : QStringLiteral("delete")};
-    return run(event, create ? HookNames::TagBeforeCreate : HookNames::TagBeforeDelete,
-               create ? HookNames::TagAfterCreate : HookNames::TagAfterDelete);
-  }
-  const bool add = p_edit.kind == Kind::Add;
-  const FileTagEvent event{
-      book, p_edit.filePath, name, {}, add ? QStringLiteral("tag") : QStringLiteral("untag")};
-  return run(event, add ? HookNames::FileBeforeTag : HookNames::FileBeforeUntag,
-             add ? HookNames::FileAfterTag : HookNames::FileAfterUntag);
-}
-
 // ============ Tag Lifecycle (with hooks) ============
 
 bool TagService::createTag(const QString &p_notebookId, const QString &p_tagName) {
-  return applyEdit({TagEdit::Kind::Create, p_notebookId, p_tagName, {}, {}}) == VXCORE_OK;
-}
-
-bool TagService::createTags(const QString &p_notebookId, const QStringList &p_names) {
   TagOperationEvent event;
   event.notebookId = p_notebookId;
+  event.tagName = p_tagName;
   event.operation = QStringLiteral("create");
-  for (const auto &name : p_names) {
-    event.tagName = name;
-    if (m_hookMgr->doAction(HookNames::TagBeforeCreate, event))
-      return false;
+  if (m_hookMgr->doAction(HookNames::TagBeforeCreate, event)) {
+    return false; // Cancelled by plugin.
   }
-  if (!TagCoreService::createTags(p_notebookId, p_names))
-    return false;
-  for (const auto &name : p_names) {
-    event.tagName = name;
+
+  bool ok = TagCoreService::createTag(p_notebookId, p_tagName);
+
+  if (ok) {
     m_hookMgr->doAction(HookNames::TagAfterCreate, event);
+    emit tagsChanged(p_notebookId);
   }
-  emit tagsChanged(p_notebookId);
-  return true;
+  return ok;
 }
 
 bool TagService::deleteTag(const QString &p_notebookId, const QString &p_tagName) {
-  return applyEdit({TagEdit::Kind::Delete, p_notebookId, p_tagName, {}, {}}) == VXCORE_OK;
+  TagOperationEvent event;
+  event.notebookId = p_notebookId;
+  event.tagName = p_tagName;
+  event.operation = QStringLiteral("delete");
+  if (m_hookMgr->doAction(HookNames::TagBeforeDelete, event)) {
+    return false; // Cancelled by plugin.
+  }
+
+  bool ok = TagCoreService::deleteTag(p_notebookId, p_tagName);
+
+  if (ok) {
+    m_hookMgr->doAction(HookNames::TagAfterDelete, event);
+    emit tagsChanged(p_notebookId);
+  }
+  return ok;
 }
 
 bool TagService::moveTag(const QString &p_notebookId, const QString &p_tagName,
@@ -141,12 +79,42 @@ bool TagService::moveTag(const QString &p_notebookId, const QString &p_tagName,
 
 bool TagService::tagFile(const QString &p_notebookId, const QString &p_filePath,
                          const QString &p_tagName) {
-  return applyEdit({TagEdit::Kind::Add, p_notebookId, p_tagName, p_filePath, {}}) == VXCORE_OK;
+  FileTagEvent event;
+  event.notebookId = p_notebookId;
+  event.filePath = p_filePath;
+  event.tagName = p_tagName;
+  event.operation = QStringLiteral("tag");
+  if (m_hookMgr->doAction(HookNames::FileBeforeTag, event)) {
+    return false; // Cancelled by plugin.
+  }
+
+  bool ok = TagCoreService::tagFile(p_notebookId, p_filePath, p_tagName);
+
+  if (ok) {
+    m_hookMgr->doAction(HookNames::FileAfterTag, event);
+    emit tagsChanged(p_notebookId);
+  }
+  return ok;
 }
 
 bool TagService::untagFile(const QString &p_notebookId, const QString &p_filePath,
                            const QString &p_tagName) {
-  return applyEdit({TagEdit::Kind::Remove, p_notebookId, p_tagName, p_filePath, {}}) == VXCORE_OK;
+  FileTagEvent event;
+  event.notebookId = p_notebookId;
+  event.filePath = p_filePath;
+  event.tagName = p_tagName;
+  event.operation = QStringLiteral("untag");
+  if (m_hookMgr->doAction(HookNames::FileBeforeUntag, event)) {
+    return false; // Cancelled by plugin.
+  }
+
+  bool ok = TagCoreService::untagFile(p_notebookId, p_filePath, p_tagName);
+
+  if (ok) {
+    m_hookMgr->doAction(HookNames::FileAfterUntag, event);
+    emit tagsChanged(p_notebookId);
+  }
+  return ok;
 }
 
 bool TagService::updateFileTags(const QString &p_notebookId, const QString &p_filePath,
@@ -179,8 +147,8 @@ bool TagService::createTagPath(const QString &p_notebookId, const QString &p_tag
   return ok;
 }
 
-QVector<TagRecord> TagService::listTags(const QString &p_notebookId, VxCoreError *p_error) const {
-  return TagCoreService::listTags(p_notebookId, p_error);
+QVector<TagRecord> TagService::listTags(const QString &p_notebookId) const {
+  return TagCoreService::listTags(p_notebookId);
 }
 
 QVector<TagCountRecord> TagService::countFilesByTag(const QString &p_notebookId) const {
