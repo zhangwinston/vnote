@@ -74,7 +74,7 @@ function(windeployqt target)
             --no-compiler-runtime
             --translations zh_CN,ja,ko
             --dir "${CMAKE_CURRENT_BINARY_DIR}/winqt/"
-            "$<TARGET_FILE:${target}>" "$<TARGET_FILE:vnote-cli>" "$<TARGET_FILE:VTextEdit>"
+            "$<TARGET_FILE:${target}>" "$<TARGET_FILE:VTextEdit>"
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_CURRENT_BINARY_DIR}/winqt/generic/"
         # Keep winqt/styles/: it holds qwindows11style.dll, without which Qt 6
         # falls back to the legacy windowsvista style on Windows 11 (beveled
