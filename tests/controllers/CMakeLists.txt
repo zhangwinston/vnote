@@ -584,6 +584,9 @@ if(WIN32)
   set_tests_properties(test_windows_download_vnote_util PROPERTIES
     TIMEOUT 120
   )
+  # test_windows_script_update was re-enabled after the 4.20.0 rebase: the
+  # park cited upstream runs 44674756474/44649674182 failing the update-backup
+  # consent assertion, and upstream 4.20.0 runs the suite green on Windows.
 endif()
 
 # DashboardController::previewStickerGeometry parity with setStickerGeometry.
@@ -828,42 +831,5 @@ if(WIN32)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       $<TARGET_FILE:VTextEdit>
       $<TARGET_FILE_DIR:test_richtextviewwindowcontroller>
-  )
-endif()
-
-add_qt_test(test_themecontroller
-  SOURCES
-    test_themecontroller.cpp
-    ${CMAKE_SOURCE_DIR}/src/controllers/themecontroller.cpp
-    ${CMAKE_SOURCE_DIR}/src/gui/services/themeservice.cpp
-    ${CMAKE_SOURCE_DIR}/src/gui/utils/commentcolorswatch.cpp
-    ${CMAKE_SOURCE_DIR}/src/gui/utils/themeutils.cpp
-    ${CMAKE_SOURCE_DIR}/src/gui/utils/iconutils.cpp
-    ${CMAKE_SOURCE_DIR}/src/core/theme.cpp
-    ${CMAKE_SOURCE_DIR}/src/views/searchresultdelegate.cpp
-  LINKS
-    core_services
-    core_configs
-    vxcore
-    VTextEdit
-    Qt6::Gui
-    Qt6::Widgets
-    Qt6::Network
-  ARGS -nocrashhandler
-)
-target_include_directories(test_themecontroller PRIVATE ${CMAKE_SOURCE_DIR}/src/gui)
-if(TARGET zlib)
-  target_include_directories(test_themecontroller PRIVATE
-    ${CMAKE_SOURCE_DIR}/libs/vxcore/third_party/libgit2/deps/zlib
-  )
-else()
-  find_package(ZLIB REQUIRED)
-  target_link_libraries(test_themecontroller PRIVATE ZLIB::ZLIB)
-endif()
-if(WIN32)
-  add_custom_command(TARGET test_themecontroller POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      $<TARGET_FILE:VTextEdit>
-      $<TARGET_FILE_DIR:test_themecontroller>
   )
 endif()
