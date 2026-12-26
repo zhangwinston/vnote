@@ -14,11 +14,11 @@
 
 #include <vtextedit/asciidocdocument.h>
 
-namespace vte {
 #ifdef VTEXTEDIT_ENABLE_TYPST
+namespace vte {
 class TypstFragmentRenderer;
-#endif // VTEXTEDIT_ENABLE_TYPST
 }
+#endif // VTEXTEDIT_ENABLE_TYPST
 
 namespace vnotex {
 class RenderedDocumentViewer;
@@ -28,7 +28,6 @@ class ServiceLocator;
 // a reader replacement must not retire the page's in-place preview session.
 class RenderedDocumentAdapter : public WebViewAdapter {
   Q_OBJECT
-  Q_PROPERTY(quint64 imageViewEpoch READ imageViewEpoch CONSTANT)
 public:
   struct Position {
     Position() = default;
@@ -48,11 +47,6 @@ public:
                    const vte::AsciiDocHtmlResult &p_result, int p_lineNumber = -1);
   void invalidateDocument();
   void reset();
-  quint64 imageViewEpoch() const { return m_imageViewEpoch; }
-  void invalidateImageView() {
-    ++m_imageViewEpoch;
-    emit imageViewInvalidated(m_imageViewEpoch);
-  }
   const QString &documentGeneration() const { return m_generation; }
   bool isDocumentReady() const;
   const QString &currentHeadingAnchor() const { return m_currentHeadingAnchor; }
@@ -60,25 +54,15 @@ public:
   void scrollToPosition(const Position &p_pos);
   int getTopLineNumber() const;
   void restorePersistentLine(int p_lineNumber);
-  quint64 replayHistoryLine(int p_lineNumber);
   void scroll(bool p_up);
   void saveContent();
 
-  // Stage the immutable source map immediately before publishing the matching HTML.
-  void setCommentRuns(const QString &p_generation, const QJsonArray &p_runs);
-  void showCommentHighlights(const QJsonArray &p_ranges, const QString &p_scrollId = {});
-  void requestCommentSelection(const QString &p_reattachId = {});
-  void setCommentCaptureEnabled(bool p_enabled);
-
 public slots:
   void activateLink(const QString &p_generation, const QString &p_url);
-  void openImageView(const QString &p_generation, const QString &p_url,
-                     const QString &p_background = QString(), qint64 p_epoch = -1);
   void setWorkFinished(const QString &p_generation);
   void setWorkFailed(const QString &p_generation, const QString &p_error);
   void setWorkCancelled(const QString &p_generation);
   void setTopLineNumber(int p_lineNumber, const QString &p_generation);
-  void acknowledgeHistoryReplay(const QString &p_generation, quint64 p_requestId, int p_lineNumber);
   void requestDocumentPlantUml(const QString &p_generation, const QString &p_id,
                                const QString &p_language, const QString &p_body);
   void setDocumentHeading(const QString &p_generation, const QString &p_anchor);
@@ -97,11 +81,6 @@ public slots:
 
   void cancelTypst(const QString &p_scope);
 #endif // VTEXTEDIT_ENABLE_TYPST
-
-  void reportCommentSelection(const QString &p_generation, const QString &p_requestId, int p_start,
-                              int p_end);
-  void activateComment(const QString &p_generation, const QString &p_id);
-  void reportCommentGesture(const QString &p_generation, int p_start, int p_end);
 
 signals:
   void asciiDocUpdated(const QString &p_html, const QString &p_generation, const QString &p_css,
@@ -134,20 +113,6 @@ signals:
 
   void pdfRenderReady();
   void linkRequested(const QString &p_url);
-  void imageViewRequested(const QString &p_url, const QString &p_background);
-  void imageViewInvalidated(quint64 p_epoch);
-
-  void commentRunsUpdated(const QString &p_generation, const QJsonArray &p_runs);
-  void commentHighlightsUpdated(const QString &p_generation, const QJsonArray &p_ranges,
-                                const QString &p_scrollId);
-  void commentSelectionRequested(const QString &p_generation, const QString &p_requestId);
-  void commentCaptureChanged(const QString &p_generation, bool p_enabled);
-  void commentSelectionReady(const QString &p_generation, int p_start, int p_end,
-                             const QString &p_reattachId);
-  void commentActivated(const QString &p_generation, const QString &p_id);
-  void topLineNumberChanged(int p_lineNumber);
-  void historyReplayRequested(const QString &p_generation, quint64 p_requestId, int p_lineNumber);
-  void historyReplayCompleted(quint64 p_requestId, int p_lineNumber);
 
 protected:
   explicit RenderedDocumentAdapter(ServiceLocator *p_services, QObject *p_parent = nullptr);
@@ -162,7 +127,6 @@ protected:
   virtual void pageReset();
   virtual void dispatchPosition(const Position &p_position);
   void retireSavedContent();
-  void retireComments(const QString &p_keepGeneration = {});
 
 #ifdef VTEXTEDIT_ENABLE_TYPST
   void enqueueTypst(const QString &p_id, const QString &p_scope, const QString &p_source,
@@ -181,7 +145,6 @@ protected:
   QString m_finishedGeneration;
   QString m_settledGeneration;
   QString m_installedGeneration;
-  quint64 m_imageViewEpoch = 0;
   quint64 m_pageEpoch = 0;
   qsizetype m_sourceLength = 0;
   // Source line number of the top element node at web side.
@@ -250,19 +213,6 @@ private:
   // A cancelled owner can be gone while the facade still owes its terminal callback.
   bool m_typstInFlight = false;
 #endif // VTEXTEDIT_ENABLE_TYPST
-
-  void deliverCommentSelection(const QString &p_generation, int p_start, int p_end,
-                               const QString &p_reattachId);
-  QString m_commentGeneration;
-  QJsonArray m_commentRuns;
-  QSet<QString> m_commentIds;
-  // An opaque, single-use request token crosses the channel, never the reattach intent.
-  quint64 m_commentSequence = 0;
-  QString m_commentRequest;
-  QString m_commentReattachId;
-  bool m_commentCaptureEnabled = false;
-  quint64 m_historyReplaySequence = 0;
-  quint64 m_activeHistoryReplayId = 0;
 };
 } // namespace vnotex
 

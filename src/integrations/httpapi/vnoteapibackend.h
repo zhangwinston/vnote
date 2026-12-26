@@ -8,17 +8,13 @@
 namespace vnotex {
 class ServiceLocator;
 
-// Owner-thread adapter. Workers retain only owned snapshot inputs, never services or this object.
+// GUI-owner adapter. Workers retain only owned snapshot inputs, never services or this object.
 class VNoteApiBackend final : public QObject, public IApiBackend {
+  Q_OBJECT
 public:
-  enum class Mode { Desktop, Offline, OfflineOwner };
-  explicit VNoteApiBackend(ServiceLocator &p_services, QObject *p_parent = nullptr,
-                           Mode p_mode = Mode::Desktop);
+  explicit VNoteApiBackend(ServiceLocator &p_services, QObject *p_parent = nullptr);
   ~VNoteApiBackend() override;
   void execute(ApiCommand p_command, ApiRequestContext p_context, Completion p_complete) override;
-  // Internal owner adapter only; the HTTP router exposes no management operations.
-  ApiResult resolveOwnerNode(const ApiRequestContext &p_context, const QString &p_book,
-                             const QString &p_id, bool p_folder, const QString &p_version);
   void stop() override;
 
 private:

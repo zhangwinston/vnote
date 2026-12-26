@@ -365,20 +365,15 @@ QString EditorPage::title() const { return tr("Editor"); }
 QString EditorPage::slug() const { return QStringLiteral("editor"); }
 
 void EditorPage::notifyEditorConfigChange(HookManager *p_hookMgr) {
-  if (!p_hookMgr) {
-    return;
-  }
-
-  // Coalesce saves across editor pages, but never across service lifetimes.
-  const auto name = QStringLiteral("editorConfigChangeTimer");
-  auto *timer = p_hookMgr->findChild<QTimer *>(name, Qt::FindDirectChildrenOnly);
+  static QTimer *timer = nullptr;
   if (!timer) {
-    timer = new QTimer(p_hookMgr);
-    timer->setObjectName(name);
+    timer = new QTimer();
     timer->setSingleShot(true);
     timer->setInterval(1000);
-    QObject::connect(timer, &QTimer::timeout, p_hookMgr,
-                     [p_hookMgr]() { p_hookMgr->doAction(HookNames::ConfigEditorChanged); });
+    if (p_hookMgr) {
+      QObject::connect(timer, &QTimer::timeout,
+                       [p_hookMgr]() { p_hookMgr->doAction(HookNames::ConfigEditorChanged); });
+    }
   }
 
   timer->start();

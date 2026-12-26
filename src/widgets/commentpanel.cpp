@@ -46,18 +46,14 @@ QString truncated(const QString &p_text, int p_maxChars) {
   return p_text.left(p_maxChars).trimmed() + QStringLiteral("\u2026");
 }
 
-bool isSourceRangeType(const QString &p_type) {
-  return p_type == MarkdownRangeAnchor::type() || p_type == AsciiDocRangeAnchor::type();
-}
-
-bool isDetachedSourceRange(const QJsonObject &p_anchor) {
-  return isSourceRangeType(p_anchor.value(QStringLiteral("type")).toString()) &&
+bool isDetachedMarkdown(const QJsonObject &p_anchor) {
+  return p_anchor.value(QStringLiteral("type")).toString() == MarkdownRangeAnchor::type() &&
          MarkdownRangeAnchor::isDetached(p_anchor);
 }
 
 QString quoteText(const QJsonObject &p_anchor) {
   const auto type = p_anchor.value(QStringLiteral("type")).toString();
-  if (isSourceRangeType(type)) {
+  if (type == MarkdownRangeAnchor::type()) {
     return MarkdownRangeAnchor::text(p_anchor);
   }
   return type == PdfQuadsAnchor::type() ? PdfQuadsAnchor::text(p_anchor) : QString();
@@ -78,7 +74,7 @@ QString anchorPlaceholder(const QJsonObject &p_anchor) {
   if (type == PdfFreeTextAnchor::type()) {
     return QCoreApplication::translate("CommentPanel", "(empty text box)");
   }
-  if (type == PdfQuadsAnchor::type() || isSourceRangeType(type)) {
+  if (type == PdfQuadsAnchor::type() || type == MarkdownRangeAnchor::type()) {
     return QCoreApplication::translate("CommentPanel", "(highlight)");
   }
   return QCoreApplication::translate("CommentPanel", "(unsupported annotation)");
@@ -97,7 +93,7 @@ QString rowLabel(const Comment &p_comment) {
     body = anchorPlaceholder(p_comment.m_anchor);
   }
   body.replace(QLatin1Char('\n'), QLatin1Char(' '));
-  if (isDetachedSourceRange(p_comment.m_anchor)) {
+  if (isDetachedMarkdown(p_comment.m_anchor)) {
     return detachedLabel(body);
   }
   const int page = anchorPage(p_comment.m_anchor);
@@ -289,8 +285,6 @@ void CommentPanel::setCommentProvider(const QSharedPointer<CommentProvider> &p_p
   reload();
 }
 
-bool CommentPanel::hasComments() const { return m_hasComments; }
-
 void CommentPanel::onCommentsChanged() { reload(); }
 
 void CommentPanel::onSelectionChanged() {
@@ -343,12 +337,6 @@ void CommentPanel::reload() {
   m_updating = false;
 
   onSelectionChanged();
-
-  const bool hasCommentsNow = m_provider && !m_provider->getComments().m_comments.isEmpty();
-  if (m_hasComments != hasCommentsNow) {
-    m_hasComments = hasCommentsNow;
-    emit hasCommentsChanged(m_hasComments);
-  }
 }
 
 QString CommentPanel::selectedId() const {
@@ -365,7 +353,7 @@ void CommentPanel::updateEditorForSelection() {
   const auto id = m_provider ? m_provider->getSelectedId() : QString();
   const int idx = m_provider ? m_provider->getComments().indexOfId(id) : -1;
   const bool detached =
-      idx >= 0 && isDetachedSourceRange(m_provider->getComments().m_comments[idx].m_anchor);
+      idx >= 0 && isDetachedMarkdown(m_provider->getComments().m_comments[idx].m_anchor);
   m_reattachButton->setVisible(detached);
   m_reattachButton->setEnabled(detached && editable);
   if (idx < 0) {

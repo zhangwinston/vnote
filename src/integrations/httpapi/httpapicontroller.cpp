@@ -1,5 +1,6 @@
 #include "httpapicontroller.h"
 
+#include <QDir>
 #include <QJsonObject>
 #include <QThread>
 #include <QUrl>
@@ -14,7 +15,6 @@
 #include <core/services/notebookcoreservice.h>
 #include <core/services/notificationservice.h>
 #include <core/sessionconfig.h>
-#include <core/storageownership.h>
 #include <http/httptypes.h>
 #include <vxcore/notebook_json_keys.h>
 
@@ -45,15 +45,21 @@ bool HttpApiController::ensureCredentials(QString *p_error) {
     return false;
   }
   if (!m_store) {
-    const auto directory = ApiCredentialStore::directoryForProfile(config->getAppDataPath(),
-                                                                   config->getUserConfigPath());
-    if (directory.isEmpty()) {
+#ifdef Q_OS_WIN
+    const auto localPath = config->getUserConfigPath();
+    if (localPath.isEmpty()) {
       if (p_error) {
         *p_error = tr("HTTP API configuration is unavailable");
       }
       return false;
     }
-    m_store = std::make_unique<ApiCredentialStore>(directory);
+    m_store =
+        std::make_unique<ApiCredentialStore>(QDir(localPath).filePath(QStringLiteral("http-api")));
+#else
+    // The local-data namespace is a cache directory on these platforms.
+    m_store = std::make_unique<ApiCredentialStore>(
+        config->getFileFromConfigFolder(QStringLiteral("http-api")));
+#endif
     m_auth = std::make_unique<ApiAuth>(*m_store);
   }
   QString error;
@@ -64,13 +70,6 @@ bool HttpApiController::ensureCredentials(QString *p_error) {
     return false;
   }
   m_credentialsLoaded = true;
-  if (m_store->needsRecovery()) {
-    notifyCredentialFailure(
-        tr("Offline tokens disabled"),
-        tr("VNote could not confirm a clean shutdown. Tokens with offline access are disabled "
-           "for both HTTP and offline use. Issue replacement tokens in Settings > HTTP API, "
-           "then quit VNote normally."));
-  }
   return true;
 }
 
@@ -86,8 +85,6 @@ void HttpApiController::applicationReady() {
 void HttpApiController::stopRuntime() {
   Q_ASSERT(QThread::currentThread() == thread());
   if (m_server) {
-    if (auto *storage = m_services.get<StorageOwnership>())
-      storage->withdrawEndpoint();
     // ApiServer detaches response promises before it joins HTTP workers.
     m_server->stop();
     m_server.reset();
@@ -148,11 +145,6 @@ bool HttpApiController::apply(QString *p_error) {
   if (!m_server->start(options, &error)) {
     return fail(tr("Could not start HTTP API (%1)").arg(error), p_error);
   }
-  if (auto *storage = m_services.get<StorageOwnership>();
-      storage &&
-      !storage->advertiseEndpoint(endpoint(), m_server->instanceId(), m_server->listenerKey())) {
-    qWarning() << "HTTP listener is unavailable for automatic CLI discovery";
-  }
   m_status = tr("Listening on %1").arg(endpoint());
   emit stateChanged();
   return true;
@@ -165,19 +157,8 @@ void HttpApiController::shutdown() {
   }
   m_stopping = true;
   stopRuntime();
-  // Invalidate retained authorization callbacks before the profile can be handed off.
-  m_auth.reset();
   m_status = tr("Stopped");
   emit stateChanged();
-}
-
-std::unique_ptr<ApiCredentialStore> HttpApiController::takeOfflineStore() {
-  Q_ASSERT(QThread::currentThread() == thread());
-  if (!m_stopping || m_auth || !m_credentialsLoaded) {
-    return {};
-  }
-  m_credentialsLoaded = false;
-  return std::move(m_store);
 }
 
 bool HttpApiController::isListening() const { return m_server && m_server->isListening(); }
@@ -273,24 +254,20 @@ bool HttpApiController::issueToken(const QString &p_label, const QSet<QString> &
   return true;
 }
 
-void HttpApiController::notifyCredentialFailure(const QString &p_title, const QString &p_message) {
-  if (auto *notifications = m_services.get<NotificationService>()) {
-    NotificationMessage message;
-    message.m_category = QStringLiteral("httpapi");
-    message.m_title = p_title;
-    message.m_text = p_message;
-    message.m_severity = NotificationMessage::Severity::Error;
-    message.m_attention = NotificationMessage::Attention::Interrupt;
-    message.m_duration = NotificationMessage::Duration::Persist;
-    notifications->notify(std::move(message));
-  }
-}
-
 bool HttpApiController::revokeToken(const QString &p_id, QString *p_error) {
   Q_ASSERT(QThread::currentThread() == thread());
   auto reportFailure = [this, p_error](const QString &p_message) {
     fail(p_message, p_error);
-    notifyCredentialFailure(tr("Token revocation failed"), p_message);
+    if (auto *notifications = m_services.get<NotificationService>()) {
+      NotificationMessage message;
+      message.m_category = QStringLiteral("httpapi");
+      message.m_title = tr("Token revocation failed");
+      message.m_text = p_message;
+      message.m_severity = NotificationMessage::Severity::Error;
+      message.m_attention = NotificationMessage::Attention::Interrupt;
+      message.m_duration = NotificationMessage::Duration::Persist;
+      notifications->notify(std::move(message));
+    }
     return false;
   };
   QString error;

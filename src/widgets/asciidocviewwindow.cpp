@@ -3,15 +3,11 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
-#include <QBuffer>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
-#include <QDir>
 #include <QDropEvent>
-#include <QFileInfo>
 #include <QFormLayout>
-#include <QImageReader>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
@@ -37,7 +33,6 @@
 #include <controllers/asciidocrendercontroller.h>
 #include <controllers/asciidocresourcecontroller.h>
 #include <controllers/asciidocviewwindowcontroller.h>
-#include <controllers/attachmentcontroller.h>
 #include <controllers/locationinputsearchcontroller.h>
 #include <core/configmgr2.h>
 #include <core/editorconfig.h>
@@ -47,10 +42,10 @@
 #include <core/widgetconfig.h>
 #include <gui/services/themeservice.h>
 #include <gui/services/webviewjobs.h>
-#include <gui/utils/imageutils.h>
 #include <gui/utils/printutils.h>
 #include <gui/utils/widgetutils.h>
 #include <utils/clipboardutils.h>
+#include <utils/qtcompat.h>
 #include <vtextedit/vasciidoceditor.h>
 #include <vtextedit/vtextedit.h>
 
@@ -62,9 +57,7 @@
 #include "editors/rendereddocumentviewer.h"
 #include "encodingbutton.h"
 #include "imageviewer.h"
-#include "markdowncomments.h"
 #include "outlinepopup.h"
-#include "promoteattachmenthelper.h"
 #include "propertydefs.h"
 #include "tableinsertpopup.h"
 #include "textviewwindowhelper.h"
@@ -84,8 +77,22 @@ bool isResourceMime(const QMimeData *p_data) {
   return false;
 }
 
+// QLabel::pixmap() returns a value since Qt 6.7 and a pointer before; null
+// means "no pixmap" in both.
+QPixmap previewPixmap(const QLabel *p_label) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  return p_label->pixmap();
+#else
+  const QPixmap *p = p_label->pixmap();
+  return p ? *p : QPixmap();
+#endif
+}
+
 void copyPreview(const QLabel *p_label) {
-  const auto pixmap = p_label->pixmap();
+  const QPixmap pixmap = previewPixmap(p_label);
+  if (pixmap.isNull()) {
+    return;
+  }
   QImage image(pixmap.size(), QImage::Format_ARGB32);
   image.fill(p_label->autoFillBackground()
                  ? p_label->palette().color(QPalette::Window)
@@ -131,14 +138,10 @@ void copyDestination(const Buffer2 &p_buffer, const QString &p_target) {
 
 AsciiDocViewWindow::AsciiDocViewWindow(ServiceLocator &p_services, const Buffer2 &p_buffer,
                                        QWidget *p_parent, ViewWindowMode p_initialMode)
-    : ViewWindow2(p_services, p_buffer, p_parent), m_outline(new OutlineProvider()) {
-  m_splitter = new QSplitter(this);
-  m_statusBinder = new EditorStatusBarBinder(this);
-  m_comments = new MarkdownComments(*this);
+    : ViewWindow2(p_services, p_buffer, p_parent), m_splitter(new QSplitter(this)),
+      m_statusBinder(new EditorStatusBarBinder(this)), m_outline(new OutlineProvider()) {
   m_mode = ViewWindowMode::Invalid;
   m_splitter->setChildrenCollapsible(false);
-  installEventFilter(this);
-  m_splitter->installEventFilter(this);
   setCentralWidget(m_splitter);
   auto columns = m_statusBinder->buildDef();
   if (p_buffer.isFileBacked()) {
@@ -164,11 +167,8 @@ AsciiDocViewWindow::AsciiDocViewWindow(ServiceLocator &p_services, const Buffer2
       return;
     }
     if (m_mode == ViewWindowMode::Edit && m_editor->currentDocument()) {
-      performExplicitJump([this, line]() { m_editor->scrollToLine(line, true); });
+      m_editor->scrollToLine(line, true);
     } else if (readerCurrent()) {
-      m_activeHistoryReplayId = 0;
-      recordJumpOrigin();
-      m_recordNextTopLineAsJump = true;
       scrollReader(line, m_headingIds.value(p_index));
     }
   });
@@ -231,8 +231,6 @@ void AsciiDocViewWindow::bindBufferResources() {
 }
 
 void AsciiDocViewWindow::releaseBufferResources() {
-  m_activeHistoryReplayId = 0;
-  m_recordNextTopLineAsJump = false;
   const bool syncLinks = m_sourceAvailable;
   clearBufferResources();
   if (syncLinks) {
@@ -254,8 +252,6 @@ void AsciiDocViewWindow::clearBufferResources() {
   m_pendingPrinter.clear();
   m_resources->invalidate();
   m_preview->invalidate();
-  m_comments->unbind();
-  m_comments->resetLayers();
   retireViewer();
   if (m_editor) {
     m_editor->setDocumentRetentionEnabled(false);
@@ -279,19 +275,15 @@ bool AsciiDocViewWindow::aboutToClose(bool p_force) {
     return false;
   }
   if (guard) {
-    m_comments->flush();
-  }
-  if (guard) {
     releaseBufferResources();
   }
   return true;
 }
 
-void AsciiDocViewWindow::handleNodeRetargeted(const NodeIdentifier &p_newNodeId) {
+void AsciiDocViewWindow::handleNodeRetargeted(const NodeIdentifier &) {
   if (!m_controller) {
     return;
   }
-  m_comments->retarget(p_newNodeId);
   ++m_sourceEpoch;
   closeImage();
   m_resources->invalidate();
@@ -325,13 +317,9 @@ void AsciiDocViewWindow::syncEditorFromBuffer() {
     loadEditor();
   }
   if (!m_sourceAvailable) {
-    m_comments->unbind();
     showMessage(tr("Unable to read the AsciiDoc source"));
-  } else {
-    m_comments->syncSource(editorSource(), getBuffer().isModified());
-    if (m_mode != ViewWindowMode::Invalid) {
-      refreshLayout();
-    }
+  } else if (m_mode != ViewWindowMode::Invalid) {
+    refreshLayout();
   }
 }
 
@@ -446,42 +434,13 @@ void AsciiDocViewWindow::ensureEditor() {
   edit->installEventFilter(this);
   m_statusBinder->attach(m_editor, statusBar());
   TextViewWindowHelper::connectUndoRedoActions(this, edit, m_undo, m_redo);
-  attachTextEditPositionHistory(edit);
   connect(m_editor, &vte::VTextEditor::focusIn, this, [this]() { emit focused(this); });
   connect(m_editor, &vte::VAsciiDocEditor::pendingEditsChanged, this, [this](bool p_pending) {
     if (!p_pending && m_editorConfigPending) {
       QTimer::singleShot(0, this, &AsciiDocViewWindow::handleEditorConfigChange);
     }
-    if (!p_pending) {
-      m_comments->refresh();
-    }
     emit statusChanged();
   });
-  m_comments->connectEditor();
-  m_documentCharacters = m_editor->document()->characterCount();
-  m_documentReset = false;
-  connect(m_editor->document(), &QTextDocument::contentsChange, this,
-          [this](int p_position, int p_removed, int p_added) {
-            auto *doc = m_editor->document();
-            const int characters = doc->characterCount();
-            const int previousCharacters = m_documentCharacters;
-            const bool reset = p_position == 0 && p_added == 0 &&
-                               p_removed > previousCharacters - 1 && characters == 1;
-            const bool formatOnly = !reset && !m_documentReset && p_position == 0 &&
-                                    p_removed == p_added && p_removed == previousCharacters &&
-                                    p_added == characters;
-            m_documentCharacters = characters;
-            if ((p_removed == 0 && p_added == 0) || formatOnly ||
-                (!doc->isUndoRedoEnabled() && p_position == 0 && p_removed == 0 && p_added == 1 &&
-                 characters == 1)) {
-              return;
-            }
-            m_documentReset = reset && !doc->isUndoRedoEnabled();
-            if (reset && previousCharacters == 1) {
-              return;
-            }
-            m_comments->sourceChanged(p_position, p_removed, p_added);
-          });
   connect(edit, &vte::VTextEdit::contentsChanged, this, [this]() {
     if (m_loading || !m_sourceAvailable) {
       return;
@@ -528,8 +487,6 @@ void AsciiDocViewWindow::ensureEditor() {
   connect(m_editor, &vte::VTextEditor::topLineChanged, this, &AsciiDocViewWindow::syncScroll);
   connect(m_editor, &vte::VAsciiDocEditor::linkActivated, this,
           [this](const QString &p_target) { openLink(p_target, false); });
-  connect(m_editor, &vte::VAsciiDocEditor::imageActivated, this,
-          &AsciiDocViewWindow::viewImageTarget);
   edit->viewport()->installEventFilter(this);
   connect(edit, &vte::VTextEdit::canInsertFromMimeDataRequested, this,
           [this](const QMimeData *p_data, bool *p_handled, bool *p_allowed) {
@@ -551,7 +508,6 @@ void AsciiDocViewWindow::ensureEditor() {
             }
           });
   loadEditor();
-  m_comments->syncSource(editorSource(), getBuffer().isModified());
 }
 
 void AsciiDocViewWindow::pastePlainText() {
@@ -592,15 +548,6 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
       }
     });
     WidgetUtils::addActionShortcutText(snippet, settings.getShortcut(EditorConfig::ApplySnippet));
-    if (edit->hasSelection() && !edit->isViewportWidgetFocused() && getBuffer().isValid() &&
-        getBuffer().isAttachmentSupported() && !getBuffer().isReadOnly()) {
-      auto *promote = p_menu->addAction(tr("Promote as Attachment"), this, [this, current] {
-        if (current()) {
-          promoteSelectionAsAttachment();
-        }
-      });
-      promote->setObjectName(QStringLiteral("promoteAsAttachment"));
-    }
   }
   if (edit->hasSelection()) {
     return;
@@ -634,17 +581,16 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
   const auto hit =
       m_editor->previewAt(cursor.position(), keyboard ? QPoint(-1, -1) : p_event->pos());
   QPointer<QLabel> preview = qobject_cast<QLabel *>(hit.m_widget);
-  if (preview && preview->pixmap().isNull()) {
+  if (preview && previewPixmap(preview).isNull()) {
     preview.clear();
   }
   const bool imagePreview =
       preview && preview->objectName() == QLatin1String("asciidocImagePreview");
   const int pos = imagePreview ? hit.m_start : cursor.position();
   if (preview) {
-    const int verifyPos = hit.m_anchorPos >= 0 ? hit.m_anchorPos : hit.m_start;
-    add(tr("Copy In-Place Preview"), [this, preview, verifyPos] {
-      if (preview && m_editor->previewAt(verifyPos).m_widget == preview &&
-          !preview->pixmap().isNull()) {
+    add(tr("Copy In-Place Preview"), [this, preview, start = hit.m_start] {
+      if (preview && m_editor->previewAt(start).m_widget == preview &&
+          !previewPixmap(preview).isNull()) {
         copyPreview(preview);
       }
     });
@@ -659,22 +605,24 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
   const auto kind = reference.m_kind;
   const auto &target = reference.m_target;
   if (kind == Kind::Image && !target.isEmpty()) {
-    const auto copyImageAction = [this, target, current] {
+    const auto imageAction = [this, target, current](bool p_view) {
       m_resources->requestImage(
-          target, [this, current](const QByteArray &p_bytes, const QString &) {
+          target, [this, current, p_view](const QByteArray &p_bytes, const QString &) {
             if (!current()) {
               return;
             }
             const auto image = QImage::fromData(p_bytes);
             if (image.isNull()) {
               showMessage(tr("This image is blocked or unavailable"));
+            } else if (p_view) {
+              showImage(image);
             } else {
               ClipboardUtils::setImageToClipboard(QApplication::clipboard(), image);
             }
           });
     };
-    add(tr("&View Image"), [this, target] { viewImageTarget(target); });
-    add(tr("Copy Ima&ge"), copyImageAction);
+    add(tr("&View Image"), [imageAction] { imageAction(true); });
+    add(tr("Copy Ima&ge"), [imageAction] { imageAction(false); });
     add(tr("Copy Image Address"), [this, target] { copyDestination(getBuffer(), target); });
     if (writable()) {
       const auto size = AsciiDocViewWindowController::imageSizeEdit(
@@ -686,7 +634,7 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
           }
           auto *dialog =
               new ImageSizeDialog(tr("Resize Image"), size.width, size.height,
-                                  preview ? preview->pixmap().size() : QSize(), m_editor);
+                                  preview ? previewPixmap(preview).size() : QSize(), m_editor);
           dialog->setAttribute(Qt::WA_DeleteOnClose);
           m_resizeDialog = dialog;
           connect(dialog, &QDialog::rejected, this, [this] { m_resizeDialog.clear(); });
@@ -709,10 +657,8 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
         });
       }
     }
-    p_menu->insertSeparator(first);
-    return;
   }
-  if (kind != Kind::Image && !target.isEmpty()) {
+  if (!target.isEmpty()) {
     const bool local = kind == Kind::Attribute ||
                        (kind != Kind::Image && target.startsWith(u'#')) ||
                        (kind == Kind::Xref && !target.contains(u'#'));
@@ -753,118 +699,24 @@ void AsciiDocViewWindow::extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_ev
   }
 }
 
-void AsciiDocViewWindow::viewImageTarget(const QString &p_target) {
-  if (p_target.isEmpty() || !m_sourceAvailable || m_mode != ViewWindowMode::Edit || m_suspended ||
-      !isEnabled() || !m_editor || m_imageViewer || m_resizeDialog) {
-    return;
-  }
-  if (m_viewer && m_viewer->adapter()) {
-    m_viewer->adapter()->invalidateImageView();
-  }
-  const auto epoch = m_sourceEpoch;
-  m_resources->requestImage(p_target, [this, epoch](const QByteArray &p_bytes, const QString &) {
-    if (epoch != m_sourceEpoch || !m_sourceAvailable || m_mode != ViewWindowMode::Edit ||
-        m_suspended || !isEnabled() || !m_editor || m_imageViewer || m_resizeDialog) {
-      return;
-    }
-    showImageData(p_bytes, QColor(), false);
-  });
-}
-
-void AsciiDocViewWindow::viewReaderImage(const QString &p_url, const QString &p_background) {
-  if (p_url.isEmpty() || !m_sourceAvailable || m_suspended || !isEnabled() || !isVisible() ||
-      m_imageViewer || m_resizeDialog || !readerCurrent()) {
-    return;
-  }
-  // Strict AsciiDoc reader only accepts passive raster data URLs (SVGs are rasterized to PNG
-  // via Chromium canvas before crossing the bridge).
-  if (!p_url.startsWith(QLatin1String("data:image/"), Qt::CaseInsensitive) ||
-      p_url.startsWith(QLatin1String("data:image/svg+xml"), Qt::CaseInsensitive)) {
-    showMessage(tr("This image is blocked or unavailable"));
-    return;
-  }
-  QByteArray bytes;
-  if (!ImageUtils::decodeImageUrl(p_url, bytes)) {
-    bytes.fill('\0');
-    showMessage(tr("This image is blocked or unavailable"));
-    return;
-  }
-  QBuffer probe(&bytes);
-  QByteArray detectedFormat;
-  if (probe.open(QIODevice::ReadOnly)) {
-    QImageReader reader(&probe);
-    reader.setDecideFormatFromContent(true);
-    detectedFormat = reader.format().toLower();
-    probe.close();
-  }
-  if (detectedFormat.isEmpty() || detectedFormat == "svg" || detectedFormat == "svgz") {
-    bytes.fill('\0');
-    showMessage(tr("This image is blocked or unavailable"));
-    return;
-  }
-  const QColor bg(p_background.trimmed());
-  showImageData(bytes, bg.isValid() && bg.alpha() > 0 ? bg : QColor(), true);
-  bytes.fill('\0');
-}
-
-void AsciiDocViewWindow::ensureImageViewer(bool p_fromReader) {
-  auto *focus = QApplication::focusWidget();
-  if (focus && (focus == this || isAncestorOf(focus))) {
-    m_imageOriginFocus = focus;
-  } else if (p_fromReader && m_viewer) {
-    m_imageOriginFocus = m_viewer;
-  } else if (m_mode == ViewWindowMode::Read && m_viewer) {
-    m_imageOriginFocus = m_viewer;
-  } else if (m_editor) {
-    m_imageOriginFocus = m_editor->getTextEdit();
-  }
-  m_imageViewer = new ImageViewer(getServices(), this, ImageViewer::Mode::Overlay);
-  m_imageViewer->setObjectName(QStringLiteral("asciiDocImageViewer"));
-  updateImageOverlayGeometry();
+void AsciiDocViewWindow::showImage(const QImage &p_image) {
+  m_imageViewer = new ImageViewer(getServices(), m_editor, ImageViewer::Mode::Overlay);
+  m_imageViewer->setGeometry(m_editor->rect());
+  m_imageViewer->setImage(p_image);
   connect(m_imageViewer, &ImageViewer::closeRequested, this, [this] {
-    const auto restoreFocus = m_imageOriginFocus;
     closeImage();
-    if (restoreFocus && restoreFocus->isVisible()) {
-      restoreFocus->setFocus();
-    } else if (m_mode == ViewWindowMode::Read && m_viewer) {
-      m_viewer->setFocus();
-    } else if (m_editor) {
-      m_editor->getTextEdit()->setFocus();
-    }
+    m_editor->getTextEdit()->setFocus();
   });
-}
-
-void AsciiDocViewWindow::showImageData(const QByteArray &p_data, const QColor &p_background,
-                                       bool p_fromReader) {
-  ensureImageViewer(p_fromReader);
-  if (!m_imageViewer->setImageData(p_data, QByteArray(), p_background)) {
-    m_imageOriginFocus.clear();
-    delete m_imageViewer;
-    m_imageViewer.clear();
-    showMessage(tr("This image is blocked or unavailable"));
-    return;
-  }
   m_imageViewer->show();
   m_imageViewer->raise();
   m_imageViewer->setFocus();
 }
 
-void AsciiDocViewWindow::updateImageOverlayGeometry() {
-  if (m_imageViewer && m_splitter) {
-    m_imageViewer->setGeometry(QRect(m_splitter->mapTo(this, QPoint(0, 0)), m_splitter->size()));
-  }
-}
-
 void AsciiDocViewWindow::closeImage() {
-  m_imageOriginFocus.clear();
-  if (m_viewer && m_viewer->adapter()) {
-    m_viewer->adapter()->invalidateImageView();
-  }
   if (auto dialog = std::exchange(m_resizeDialog, {})) {
     dialog->reject();
   }
   if (auto viewer = std::exchange(m_imageViewer, {})) {
-    viewer->setImage(QImage());
     viewer->hide();
     viewer->deleteLater();
   }
@@ -890,7 +742,6 @@ bool AsciiDocViewWindow::ensureViewer() {
   m_viewer->setVisible(wantsReader());
   m_preview->setSession(m_viewer->jobSession());
   auto *adapter = m_viewer->adapter();
-  m_comments->connectReader();
   connect(adapter, &RenderedDocumentAdapter::workFinished, this, &AsciiDocViewWindow::readerReady);
   connect(adapter, &RenderedDocumentAdapter::workFailed, this, [this]() {
     m_pendingPrinter.clear();
@@ -898,28 +749,6 @@ bool AsciiDocViewWindow::ensureViewer() {
   });
   connect(adapter, &RenderedDocumentAdapter::currentHeadingChanged, this,
           &AsciiDocViewWindow::updateCurrentHeading);
-  connect(adapter, &RenderedDocumentAdapter::topLineNumberChanged, this, [this](int p_line) {
-    if (m_mode != ViewWindowMode::Read || !readerCurrent() || m_loading) {
-      return;
-    }
-    ViewPositionHistory::Entry entry;
-    entry.m_mode = ViewWindowMode::Read;
-    entry.m_topLineNumber = p_line;
-    const bool forceNew = std::exchange(m_recordNextTopLineAsJump, false);
-    recordPositionHistoryEntry(entry, forceNew);
-  });
-  connect(adapter, &RenderedDocumentAdapter::historyReplayCompleted, this,
-          [this](quint64 p_requestId, int p_line) {
-            if (!readerCurrent() || m_loading || p_requestId == 0 ||
-                p_requestId != m_activeHistoryReplayId) {
-              return;
-            }
-            m_activeHistoryReplayId = 0;
-            ViewPositionHistory::Entry entry;
-            entry.m_mode = ViewWindowMode::Read;
-            entry.m_topLineNumber = p_line;
-            adoptAsyncRestoredPosition(entry);
-          });
   connect(adapter, &WebViewAdapter::findTextReady, this, &AsciiDocViewWindow::showFindResult);
   const auto open = [this](const QString &p_link) {
     if (readerCurrent()) {
@@ -927,8 +756,6 @@ bool AsciiDocViewWindow::ensureViewer() {
     }
   };
   connect(adapter, &RenderedDocumentAdapter::linkRequested, this, open);
-  connect(adapter, &RenderedDocumentAdapter::imageViewRequested, this,
-          &AsciiDocViewWindow::viewReaderImage);
   connect(m_viewer, &RenderedDocumentViewer::linkOpenRequested, this, open);
   connect(m_viewer, &RenderedDocumentViewer::contextLinkOpenRequested, this,
           [this](const QString &p_link) {
@@ -947,7 +774,6 @@ bool AsciiDocViewWindow::ensureViewer() {
 }
 
 void AsciiDocViewWindow::retireViewer() {
-  closeImage();
   invalidateRender();
   if (!m_viewer) {
     return;
@@ -979,17 +805,11 @@ bool AsciiDocViewWindow::eventFilter(QObject *p_watched, QEvent *p_event) {
       p_watched == m_editor->getTextEdit() && m_editor->isReadOnly()) {
     closeImage();
   }
-  if ((p_watched == this || p_watched == m_splitter) && m_imageViewer) {
-    if (p_event->type() == QEvent::Resize || p_event->type() == QEvent::Move) {
-      updateImageOverlayGeometry();
-    } else if (p_event->type() == QEvent::Hide || p_event->type() == QEvent::Close ||
-               (p_event->type() == QEvent::EnabledChange && !isEnabled())) {
-      closeImage();
-    }
-  }
   if (p_watched == m_editor && (m_imageViewer || m_resizeDialog)) {
-    if (p_event->type() == QEvent::Hide ||
-        (p_event->type() == QEvent::EnabledChange && !m_editor->isEnabled())) {
+    if (p_event->type() == QEvent::Resize && m_imageViewer) {
+      m_imageViewer->setGeometry(m_editor->rect());
+    } else if (p_event->type() == QEvent::Hide ||
+               (p_event->type() == QEvent::EnabledChange && !m_editor->isEnabled())) {
       closeImage();
     }
   }
@@ -998,7 +818,7 @@ bool AsciiDocViewWindow::eventFilter(QObject *p_watched, QEvent *p_event) {
     auto *drop = static_cast<QDropEvent *>(p_event);
     if (isResourceMime(drop->mimeData())) {
       auto *edit = m_editor->getTextEdit();
-      edit->setTextCursor(edit->cursorForPosition(drop->position().toPoint()));
+      edit->setTextCursor(edit->cursorForPosition(vnotex::eventPosition(*drop)));
       if (m_resources->insertMimeData(m_editor, drop->mimeData())) {
         drop->setDropAction(Qt::CopyAction);
         drop->accept();
@@ -1073,7 +893,6 @@ void AsciiDocViewWindow::readerReady() {
                                   highlight.m_currentMatchLine);
   }
   updateCurrentHeading();
-  m_comments->refresh();
   if (m_pendingPrinter) {
     printDocument(std::exchange(m_pendingPrinter, {}));
   }
@@ -1083,7 +902,6 @@ void AsciiDocViewWindow::setMode(ViewWindowMode p_mode) {
   if (!m_controller || m_mode == p_mode || !settlePendingEdits()) {
     return;
   }
-  closeImage();
   const bool edit = p_mode == ViewWindowMode::Edit;
   const bool initial = m_mode == ViewWindowMode::Invalid;
   const auto previousLine = initial ? -1 : getScrollPosition();
@@ -1157,7 +975,6 @@ void AsciiDocViewWindow::refreshLayout() {
   setFindAndReplaceReplaceEnabled(writable());
   applyReadableWidth();
   updateCurrentHeading();
-  m_comments->refresh();
 }
 
 void AsciiDocViewWindow::showEvent(QShowEvent *p_event) {
@@ -1218,7 +1035,6 @@ void AsciiDocViewWindow::refreshPresentation() {
 void AsciiDocViewWindow::handleThemeChanged() {
   ViewWindow2::handleThemeChanged();
   refreshPresentation();
-  m_comments->refresh();
 }
 
 void AsciiDocViewWindow::handleEditorConfigChange() {
@@ -1307,7 +1123,6 @@ void AsciiDocViewWindow::setupToolBar() {
           [this](int p_rows, int p_columns) { insertTable(QSize(p_columns, p_rows)); });
   connect(popup, &TableInsertPopup::dialogRequested, this,
           [this]() { handleTypeAction(TypeTable); });
-  m_comments->addTool(bar);
   addRightCommonToolBarActions(bar);
 }
 
@@ -1571,14 +1386,6 @@ void AsciiDocViewWindow::publishHeadings(const QVector<vte::adoc::HeadingInfo> &
   updateCurrentHeading();
 }
 
-bool AsciiDocViewWindow::isCommentsSupported() const {
-  return m_comments && m_comments->supported();
-}
-
-QSharedPointer<CommentProvider> AsciiDocViewWindow::getCommentProvider() const {
-  return m_comments ? m_comments->provider() : nullptr;
-}
-
 void AsciiDocViewWindow::updateCurrentHeading() {
   int index = -1;
   if (m_mode == ViewWindowMode::Edit && m_editor) {
@@ -1730,40 +1537,6 @@ void AsciiDocViewWindow::restorePositionState(const ViewPositionState &p_state) 
   }
 }
 
-ViewPositionHistory::Entry AsciiDocViewWindow::captureHistoryPosition() const {
-  if (m_mode == ViewWindowMode::Edit && m_editor) {
-    return captureTextEditHistoryPosition(m_editor->getTextEdit(), ViewWindowMode::Edit);
-  }
-  ViewPositionHistory::Entry entry;
-  entry.m_mode = ViewWindowMode::Read;
-  entry.m_topLineNumber = getScrollPosition();
-  return entry;
-}
-
-bool AsciiDocViewWindow::restoreHistoryPosition(const ViewPositionHistory::Entry &p_entry) {
-  if (m_mode == ViewWindowMode::Edit && m_editor) {
-    if (applyTextEditHistoryPosition(m_editor->getTextEdit(), p_entry)) {
-      syncScroll();
-      return true;
-    }
-    return false;
-  }
-  const int targetLine =
-      p_entry.hasTopLine() ? p_entry.m_topLineNumber : p_entry.effectiveCursorLine();
-  if (targetLine < 0) {
-    return false;
-  }
-  if (!readerCurrent() || !m_viewer) {
-    return false;
-  }
-  const quint64 requestId = m_viewer->adapter()->replayHistoryLine(targetLine);
-  if (requestId == 0) {
-    return false;
-  }
-  m_activeHistoryReplayId = requestId;
-  return true;
-}
-
 QJsonObject AsciiDocViewWindow::capturePersistentViewStates() const {
   if (!m_sourceAvailable || !getBuffer().isValid() || !isEnabled()) {
     return {};
@@ -1907,17 +1680,11 @@ void AsciiDocViewWindow::scrollUp() { scroll(true); }
 void AsciiDocViewWindow::scrollDown() { scroll(false); }
 
 void AsciiDocViewWindow::scroll(bool p_up) {
-  const auto *focus = QApplication::focusWidget();
-  const bool viewerFocused = m_viewer && m_viewer->isVisible() && focus &&
-                             (focus == m_viewer || m_viewer->isAncestorOf(focus));
-  if (readerCurrent() && (m_mode == ViewWindowMode::Read || viewerFocused)) {
+  if (m_mode == ViewWindowMode::Edit && m_editor) {
+    m_editor->getTextEdit()->verticalScrollBar()->triggerAction(
+        p_up ? QAbstractSlider::SliderSingleStepAdd : QAbstractSlider::SliderSingleStepSub);
+  } else if (readerCurrent()) {
     m_viewer->adapter()->scroll(p_up);
-  } else if (m_mode == ViewWindowMode::Edit && m_editor) {
-    auto *vbar = m_editor->getTextEdit()->verticalScrollBar();
-    if (vbar && (vbar->minimum() != vbar->maximum())) {
-      vbar->triggerAction(p_up ? QAbstractSlider::SliderSingleStepSub
-                               : QAbstractSlider::SliderSingleStepAdd);
-    }
   }
 }
 
@@ -1957,120 +1724,21 @@ void AsciiDocViewWindow::printDocument(const QSharedPointer<QPrinter> &p_printer
     m_editor->getTextEdit()->print(p_printer.get());
   } else if (readerCurrent()) {
     // WebEngine retains a raw printer pointer until printFinished.
-    connect(
+    // Qt::SingleShotConnection is Qt 6 only; the qtcompat helper
+    // self-disconnects on first delivery the same way on Qt 5.
+// QWebEngineView::print()/printFinished are Qt 6.4+; Qt 5.15's QtWebEngine
+// exposes no web-printing API at all, so the Win7 variant degrades to
+// printing the note source from the editor instead of the rendered view.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
+    vnotex::connectSingleShot(
         m_viewer, &QWebEngineView::printFinished, m_viewer,
-        [printer = p_printer](bool) { Q_UNUSED(printer); }, Qt::SingleShotConnection);
+        [printer = p_printer](bool) { Q_UNUSED(printer); });
     m_viewer->print(p_printer.get());
+#else
+    m_editor->getTextEdit()->print(p_printer.get());
+#endif
   } else {
     m_pendingPrinter = p_printer;
     requestRender();
-  }
-}
-
-void AsciiDocViewWindow::promoteSelectionAsAttachment() {
-  if (!writable() || !m_editor || m_imageViewer || m_resizeDialog) {
-    return;
-  }
-  auto *edit = m_editor->getTextEdit();
-  if (!edit || !edit->hasSelection() || edit->isViewportWidgetFocused()) {
-    return;
-  }
-
-  ServiceLocator *services = &getServices();
-  auto *bufSvc = services->get<BufferService>();
-  if (!bufSvc) {
-    return;
-  }
-
-  Buffer2 bufferSnapshot = getBuffer();
-  if (!bufferSnapshot.isValid() || !bufferSnapshot.isAttachmentSupported() ||
-      bufferSnapshot.isReadOnly() ||
-      (bufferSnapshot.isEncrypted() && bufSvc->isProtectedLocking())) {
-    return;
-  }
-
-  const quint64 epoch = m_sourceEpoch;
-  const QString bufferId = bufferSnapshot.id();
-  const NodeIdentifier nodeId = bufferSnapshot.nodeId();
-  const QString resolvedPath = bufferSnapshot.resolvedPath();
-  const QString baseDir = bufferSnapshot.getResourceBasePath();
-  const bool encrypted = bufferSnapshot.isEncrypted();
-  const auto selection = edit->getSelection();
-  const QString selectedText = PromoteAttachmentHelper::extractSelectedText(edit);
-  if (!selection.isValid() || baseDir.isEmpty()) {
-    return;
-  }
-
-  const QPointer<AsciiDocViewWindow> guard(this);
-  const QPointer<QObject> bufSvcGuard(bufSvc->asQObject());
-  bool contentChanged = false;
-  const auto watch = connect(edit, &vte::VTextEdit::contentsChanged, this,
-                             [&contentChanged]() { contentChanged = true; });
-  const auto unwatch = qScopeGuard([&]() { QObject::disconnect(watch); });
-
-  const auto current = [&]() {
-    if (!guard || !bufSvcGuard || contentChanged || epoch != m_sourceEpoch || !m_sourceAvailable ||
-        m_mode != ViewWindowMode::Edit || m_suspended || !isEnabled() || !m_editor ||
-        m_imageViewer || m_resizeDialog || !writable() || edit->isViewportWidgetFocused() ||
-        getBuffer().id() != bufferId || !(edit->getSelection() == selection)) {
-      return false;
-    }
-    const Buffer2 live = bufSvc->getBufferHandle(bufferId);
-    return live.isValid() && live.isAttachmentSupported() && !live.isReadOnly() &&
-           (!live.isEncrypted() || !bufSvc->isProtectedLocking()) && live.nodeId() == nodeId &&
-           live.resolvedPath() == resolvedPath;
-  };
-
-  const QString fileName = PromoteAttachmentHelper::promptForAttachmentFileName(
-      this, bufSvc, encrypted, QFileInfo(resolvedPath).suffix());
-  if (fileName.isEmpty() || !current() || !settlePendingEdits() || !current()) {
-    return;
-  }
-
-  const QByteArray expectedUtf8 = selectedText.toUtf8();
-  const auto result = AttachmentController::createAttachmentWithContent(services, bufferSnapshot,
-                                                                        fileName, selectedText);
-  if (!result.isSuccess()) {
-    if (!result.filename.isEmpty() && bufSvcGuard) {
-      if (!AttachmentController::rollbackCreatedAttachment(services, bufferId, nodeId, resolvedPath,
-                                                           result.filename, expectedUtf8) &&
-          guard) {
-        showMessage(tr("Unable to clean up uncommitted attachment: %1").arg(result.filename));
-      }
-    }
-    if (guard && !result.errorMessage.isEmpty()) {
-      showMessage(result.errorMessage);
-    }
-    return;
-  }
-
-  const QString relPath = QDir(baseDir).relativeFilePath(result.absolutePath);
-  const QString encoded = QDir::isRelativePath(relPath)
-                              ? QString::fromLatin1(QUrl::toPercentEncoding(relPath, "/"))
-                              : QString();
-  const bool verified = AttachmentController::verifyCreatedAttachmentMatches(
-      services, bufferId, nodeId, resolvedPath, result.filename, expectedUtf8);
-  bool inserted = false;
-  if (current() && verified && !encoded.isEmpty()) {
-    auto editBlockCursor = edit->textCursor();
-    editBlockCursor.beginEditBlock();
-    edit->removeSelectedText();
-    edit->clearOverriddenSelection();
-    inserted = m_editor->handleTypeAction(vte::AsciiDocAction::Link,
-                                          QStringList{result.filename, encoded});
-    editBlockCursor.endEditBlock();
-    if (!inserted && guard && m_editor) {
-      edit->undo();
-    }
-  }
-  if (!inserted) {
-    if (bufSvcGuard) {
-      if (!AttachmentController::rollbackCreatedAttachment(services, bufferId, nodeId, resolvedPath,
-                                                           result.filename, expectedUtf8) &&
-          guard) {
-        showMessage(tr("Unable to clean up uncommitted attachment: %1").arg(result.filename));
-      }
-    }
-    return;
   }
 }

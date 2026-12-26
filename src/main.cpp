@@ -8,9 +8,7 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
-#include <QJsonArray>
 #include <QProcess>
-#include <QSet>
 #include <QSplashScreen>
 #include <QSslSocket>
 #include <QStyle>
@@ -19,7 +17,6 @@
 
 #include "notelinkextractors.h"
 #include <controllers/imagehostcontroller.h>
-#include <controllers/themecontroller.h>
 #include <core/configmgr2.h>
 #include <core/constants.h>
 #include <core/coreconfig.h>
@@ -56,13 +53,11 @@
 #include <core/services/tagservice.h>
 #include <core/services/taskservice.h>
 #include <core/services/templateservice.h>
-#include <core/services/themepackageservice.h>
 #include <core/services/updateservice.h>
 #include <core/services/vnote3migrationservice.h>
 #include <core/services/workspacecoreservice.h>
 #include <core/sessionconfig.h>
 #include <core/singleinstanceguard.h>
-#include <core/storageownership.h>
 #include <core/vxcorelogbridge.h>
 #include <gui/services/navigationmodeservice.h>
 #include <gui/services/stickerfactory.h>
@@ -72,11 +67,7 @@
 #include <gui/services/webengineprofileservice.h>
 #include <gui/services/webviewservice.h>
 #include <gui/utils/widgetutils.h>
-#include <integrations/httpapi/apicredentialstore.h>
 #include <integrations/httpapi/httpapicontroller.h>
-#include <integrations/httpapi/vnoteapibackend.h>
-#include <integrations/owneripc/owneripcserver.h>
-#include <integrations/owneripc/peer.h>
 #include <qwindow.h>
 #include <utils/autostartutils.h>
 #include <utils/docsutils.h>
@@ -84,7 +75,6 @@
 #ifdef VTEXTEDIT_ENABLE_TYPST
 #include <vtextedit/typstruntime.h>
 #endif
-#include <vxcore/notebook_json_keys.h>
 #include <vxcore/vxcore.h>
 #include <widgets/editors/markdownviewerpool.h>
 #include <widgets/editors/markdownwebjobhost.h>
@@ -390,11 +380,6 @@ int main(int argc, char *argv[]) {
   startup.checkpoint("config_paths");
 
   int ret = 0;
-  // Outlive every service, the activation guard and the native managers, including
-  // their final session writes. A restart must not race our own storage lease.
-  std::unique_ptr<StorageOwnership> storage;
-  std::unique_ptr<ApiCredentialStore> offlineStore;
-  bool servicesDrained = false;
 
   // Scoped block to ensure proper destruction order:
   // All services and UI must be destroyed BEFORE vxcore_context_destroy().
@@ -411,7 +396,7 @@ int main(int argc, char *argv[]) {
     ConfigService configService(context, &hookManager);
     // Create ConfigMgr2 with ConfigCoreService (from ConfigService wrapper)
     ConfigMgr2 configMgr(configService.coreService());
-    configMgr.init(/*p_deferWrites=*/true);
+    configMgr.init();
     serviceLocator.registerService<ConfigMgr2>(&configMgr);
     qInfo() << "ConfigMgr2 registered";
     startup.checkpoint("configuration");
@@ -488,13 +473,13 @@ int main(int argc, char *argv[]) {
       break;
     }
 
-    // The test bypass skips activation IPC, never storage ownership.
+    // Explicit testing bypass: do not acquire the lock or connect/listen for IPC.
     SingleInstanceGuard guard;
     const auto guardResult =
         cmdOptions.m_noSingleInstance ? SingleInstanceGuard::TryRunResult::Primary : guard.tryRun();
     if (cmdOptions.m_noSingleInstance) {
-      qWarning()
-          << "Single-instance lock and IPC disabled for testing; storage checks remain active";
+      qWarning() << "Single-instance lock and IPC disabled for testing;"
+                    " use separate config and notebooks to avoid concurrent writes";
     }
     if (guardResult != SingleInstanceGuard::TryRunResult::Primary) {
       if (guardResult == SingleInstanceGuard::TryRunResult::Secondary) {
@@ -520,15 +505,6 @@ int main(int argc, char *argv[]) {
       break;
     }
     startup.checkpoint("instance_guard");
-
-    storage = std::make_unique<StorageOwnership>(StorageOwnership::Role::Desktop);
-    if (!storage->acquireProfile(configMgr.getAppDataPath(), configMgr.getUserConfigPath()) ||
-        !storage->attach(context)) {
-      fprintf(stderr, "VNote profile is busy or cannot be locked.\n");
-      ret = 1;
-      break;
-    }
-    serviceLocator.registerService(storage.get());
 
     // Unless bypassed for testing, the guard is listening before MainWindow2 exists.
     // Both the splash and ensureExtraData() process events, so retain any
@@ -589,7 +565,6 @@ int main(int argc, char *argv[]) {
       ret = -1;
       break;
     }
-    storage->startupComplete();
     qInfo() << "VxCore context created";
     startup.checkpoint("vxcore_context");
 
@@ -631,8 +606,7 @@ int main(int argc, char *argv[]) {
     serviceLocator.registerService<TagService>(&tagService);
     serviceLocator.registerService<SnippetCoreService>(&snippetCoreService);
     qInfo() << "Services registered (including HookManager)";
-
-    // Wire HookManager to NotebookCoreService for firing node operation hooks.
+// Wire HookManager to NotebookCoreService for firing node operation hooks.
     notebookService.setHookManager(&hookManager);
 
     // T6 (notebook-explorer-drag-reorder): wire the SAME NotebookIoGate that
@@ -753,14 +727,11 @@ int main(int argc, char *argv[]) {
     // after this call fires.
     QObject::connect(
         &app, &QCoreApplication::aboutToQuit, &app,
-        [&serviceLocator, &servicesDrained]() {
+        [&serviceLocator]() {
           // Settle API response waiters before joining HTTP workers or draining
           // services: no worker may wait for a GUI callback during teardown.
           if (auto *httpApi = serviceLocator.get<HttpApiController>()) {
             httpApi->shutdown();
-          }
-          if (auto *ownerIpc = serviceLocator.get<OwnerIpcServer>()) {
-            ownerIpc->stop();
           }
           auto *svc = serviceLocator.get<vnotex::SyncService>();
           if (svc) {
@@ -771,13 +742,16 @@ int main(int argc, char *argv[]) {
           // enqueued during the drain window. Idempotent (calling twice is
           // safe — the destructor also calls shutdown(5000)).
           auto *queueMgr = serviceLocator.get<vnotex::SyncWorkQueueManager>();
-          const bool syncDrained = queueMgr && queueMgr->shutdown(5000);
+          if (queueMgr) {
+            queueMgr->shutdown(5000);
+          }
           // T7: drain async BufferSaveQueue so in-flight auto-saves complete
           // before BufferService is destroyed. Idempotent — dtor also calls
           // shutdown(5000).
           auto *bufSvc = serviceLocator.get<vnotex::BufferService>();
-          const bool savesDrained = bufSvc && bufSvc->shutdown(5000);
-          servicesDrained = syncDrained && savesDrained;
+          if (bufSvc) {
+            bufSvc->shutdown(5000);
+          }
           // Crash-fix: unregister EventBridge from vxcore EventManager BEFORE
           // SyncService/vxcore teardown to avoid AV in ~EventBridge ->
           // vxcore_off_event (mutex on already-freed EventManager).
@@ -807,11 +781,6 @@ int main(int argc, char *argv[]) {
     app.setThemeService(&themeService);
     themeService.setHookManager(&hookManager);
     qInfo() << "ThemeService registered";
-
-    ThemePackageService themePackageService;
-    serviceLocator.registerService<ThemePackageService>(&themePackageService);
-    ThemeController themeController(serviceLocator);
-    serviceLocator.registerService<ThemeController>(&themeController);
     startup.checkpoint("theme");
 
     // Outlives every editor and accepted-close image scan; native calls drain on teardown.
@@ -875,15 +844,11 @@ int main(int argc, char *argv[]) {
                    .arg(ConfigMgr2::c_appName, app.applicationVersion(),
                         QDateTime::currentDateTime().toString(), QSysInfo::productType());
 
-    qInfo() << "OpenSSL build version:" << QSslSocket::sslLibraryBuildVersionString()
-            << "link version:" << QSslSocket::sslLibraryVersionString();
-
-    if (QSslSocket::sslLibraryBuildVersionNumber() != QSslSocket::sslLibraryVersionNumber()) {
-      qWarning() << "versions of the built and linked OpenSSL mismatch, network may not work";
-    }
-
     // Without this, a failed TLS backend is invisible until the user clicks
     // "Check for Updates" or uploads an image and gets a raw Qt error string.
+    // main.cpp is shared by Windows Qt 5, Windows Qt 6, Linux and macOS, so the
+    // DLL-specific remediation is guarded: only Qt 5 on Windows loads OpenSSL
+    // DLLs from beside vnote.exe (Qt 6 falls back to Schannel).
     if (!QSslSocket::supportsSsl()) {
 #if defined(Q_OS_WIN) && (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
       qCritical() << "TLS is unavailable: OpenSSL could not be loaded. HTTPS features "
@@ -952,8 +917,6 @@ int main(int argc, char *argv[]) {
 
     HttpApiController httpApiController(serviceLocator);
     serviceLocator.registerService<HttpApiController>(&httpApiController);
-    std::unique_ptr<VNoteApiBackend> ownerBackend;
-    std::unique_ptr<OwnerIpcServer> ownerIpc;
 
     // Create MainWindow2 with ServiceLocator
     startup.checkpoint("before_main_window");
@@ -964,38 +927,6 @@ int main(int argc, char *argv[]) {
     if (parseResult == CommandLineOptions::Ok) {
       QObject::connect(&mainWindow, &MainWindow2::postInitFinished, &httpApiController,
                        &HttpApiController::applicationReady);
-      if (!cmdOptions.m_noSingleInstance) {
-        QObject::connect(
-            &mainWindow, &MainWindow2::postInitFinished, &mainWindow,
-            [&]() {
-              // Owner access is independent of the optional HTTP listener and its token registry.
-              ownerBackend = std::make_unique<VNoteApiBackend>(serviceLocator);
-              ownerIpc = std::make_unique<OwnerIpcServer>(
-                  *ownerBackend,
-                  [&notebookService] {
-                    QSet<QString> ids;
-                    for (const auto &entry : notebookService.listNotebooks()) {
-                      const auto id =
-                          entry.toObject().value(QLatin1String(vxcore::kJsonKeyId)).toString();
-                      if (!id.isEmpty()) {
-                        ids.insert(id);
-                      }
-                    }
-                    return ids;
-                  },
-                  [&](const owneripc::ManagementRequest &command,
-                      const ApiRequestContext &request) {
-                    return owneripc::manage({serviceLocator, *ownerBackend, request, false},
-                                            command);
-                  });
-              serviceLocator.registerService(ownerIpc.get());
-              if (!ownerIpc->start(owneripc::endpointName(QCoreApplication::applicationDirPath()),
-                                   owneripc::currentIdentity())) {
-                qWarning() << "Could not start local notebook IPC";
-              }
-            },
-            Qt::SingleShotConnection);
-      }
     }
     // Create NavigationModeService AFTER MainWindow2 (needs top-level widget)
     NavigationModeService navigationModeService(configMgr.getCoreConfig(), &mainWindow);
@@ -1075,12 +1006,6 @@ int main(int argc, char *argv[]) {
     // Run event loop
     ret = app.exec();
     httpApiController.shutdown();
-    if (ownerIpc) {
-      ownerIpc->stop();
-    }
-    if ((ret == 0 || ret == kExitToRestart) && servicesDrained) {
-      offlineStore = httpApiController.takeOfflineStore();
-    }
 
     // The explicit guard.exit() that used to live here is redundant: the guard
     // destructor calls it at scope exit, which is also when the QLocalServer it
@@ -1091,12 +1016,6 @@ int main(int argc, char *argv[]) {
 
   // Cleanup: destroy vxcore context (after all services are destroyed)
   vxcore_context_destroy(context);
-  // Destructors join outstanding comment, search and save workers. A crash during any
-  // of those joins or final session persistence must leave offline grants disarmed.
-  if (offlineStore && !offlineStore->publishOfflineAccess()) {
-    qWarning() << "Offline client access could not be published";
-  }
-  storage.reset();
   qInfo() << "VxCore context destroyed";
 
   if (ret == kExitToRestart) {
@@ -1109,6 +1028,7 @@ int main(int argc, char *argv[]) {
     }
 
     // Must use exit() in Linux to quit the parent process in Qt 5.12.
+    // Thanks to @ygcaicn.
     exit(0);
   }
 

@@ -2,7 +2,6 @@
 
 #include <QLabel>
 
-#include "messageboxhelper.h"
 #include "tagviewer2.h"
 
 using namespace vnotex;
@@ -23,17 +22,7 @@ TagPopup2::TagPopup2(ServiceLocator &p_services, QToolButton *p_btn, QWidget *p_
     m_viewer->setFocus();
   });
 
-  connect(this, &QMenu::aboutToHide, this, [this]() {
-    if (!m_viewer->save()) {
-      QMetaObject::invokeMethod(
-          this,
-          [this]() {
-            MessageBoxHelper::notify(MessageBoxHelper::Warning, tr("Failed to update tags."),
-                                     parentWidget());
-          },
-          Qt::QueuedConnection);
-    }
-  });
+  connect(this, &QMenu::aboutToHide, this, [this]() { m_viewer->save(); });
 }
 
 void TagPopup2::setupUI() {

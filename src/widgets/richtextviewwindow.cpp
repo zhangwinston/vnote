@@ -18,11 +18,9 @@
 #include <QPointer>
 #include <QPrinter>
 #include <QRegularExpression>
-#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QSet>
-#include <QShortcut>
 #include <QSignalBlocker>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -41,9 +39,7 @@
 #include <vtextedit/theme.h>
 #include <vtextedit/vtextedit.h>
 
-#include "promoteattachmenthelper.h"
 #include <QJsonObject>
-#include <controllers/attachmentcontroller.h>
 #include <controllers/locationinputsearchcontroller.h>
 #include <controllers/richtextviewwindowcontroller.h>
 #include <core/configmgr2.h>
@@ -58,7 +54,6 @@
 #include <gui/utils/printutils.h>
 #include <gui/utils/widgetutils.h>
 #include <utils/clipboardutils.h>
-#include <utils/fileoutlineextractor.h>
 #include <utils/fileutils2.h>
 #include <utils/headingslugger.h>
 #include <utils/pathutils.h>
@@ -71,7 +66,6 @@
 #include "editors/editorstatusbarbinder.h"
 #include "editors/linkinsertutils.h"
 #include "editors/richtexteditor.h"
-#include "imageviewer.h"
 #include "outlinepopup.h"
 #include "outlineprovider.h"
 #include "presentationtoolbareffect.h"
@@ -187,25 +181,6 @@ headingAnchors(const QVector<RichTextViewWindowController::OutlineHeading> &p_he
   }
   return anchors;
 }
-
-QVector<FileOutlineItem>
-extractLiveOutlineItems(const QVector<RichTextViewWindowController::OutlineHeading> &p_headings) {
-  const QStringList anchors = headingAnchors(p_headings);
-  QVector<FileOutlineItem> items;
-  items.reserve(p_headings.size());
-  for (int i = 0; i < p_headings.size(); ++i) {
-    const QString &anchor = anchors.at(i);
-    if (anchor.isEmpty()) {
-      continue;
-    }
-    FileOutlineItem item;
-    item.title = p_headings.at(i).name;
-    item.anchor = anchor;
-    item.level = p_headings.at(i).level;
-    items.append(std::move(item));
-  }
-  return items;
-}
 } // namespace
 
 RichTextViewWindow::RichTextViewWindow(ServiceLocator &p_services, const Buffer2 &p_buffer,
@@ -218,10 +193,7 @@ RichTextViewWindow::RichTextViewWindow(ServiceLocator &p_services, const Buffer2
   setupUI();
 }
 
-RichTextViewWindow::~RichTextViewWindow() {
-  closeImage();
-  setViewFullScreen(false);
-}
+RichTextViewWindow::~RichTextViewWindow() { setViewFullScreen(false); }
 
 void RichTextViewWindow::setupUI() {
   auto *configMgr = getServices().get<ConfigMgr2>();
@@ -239,18 +211,12 @@ void RichTextViewWindow::setupUI() {
                                     getEditorMaxContentWidth()),
                                 this);
   setCentralWidget(m_editor);
-  m_editor->installEventFilter(this);
   if (m_editor->getTextEdit() && m_editor->getTextEdit()->viewport()) {
     m_editor->getTextEdit()->viewport()->installEventFilter(this);
   }
 
   m_editor->setApplySnippetShortcut(editorConfig.getShortcut(EditorConfig::Shortcut::ApplySnippet));
   updateEditorFromConfig();
-  if (auto *shortcut =
-          WidgetUtils::createShortcut(editorConfig.getShortcut(EditorConfig::Shortcut::AltPaste),
-                                      m_editor->getTextEdit(), Qt::WidgetShortcut)) {
-    connect(shortcut, &QShortcut::activated, this, [this]() { pastePlainText(m_operationEpoch); });
-  }
 
   connectEditorSignals();
 
@@ -344,7 +310,7 @@ void RichTextViewWindow::setupToolBar() {
                           [this]() { m_editor->toggleStrikethrough(); });
   m_markAction = addFmt(ViewWindowToolBarHelper2::TypeMark, true, [this]() {
     const auto st = m_editor->formatState();
-    if (st.m_inlineCode || st.m_inCodeBlock) {
+    if (st.m_inlineCode) {
       return;
     }
     m_editor->setBackgroundColor(st.m_backgroundColor.isValid() ? QColor() : QColor(255, 243, 160));
@@ -364,9 +330,8 @@ void RichTextViewWindow::setupToolBar() {
           return brush.style() == Qt::NoBrush ? QColor() : brush.color();
         },
         [this, p_background](const QColor &p_color) {
-          const auto st = m_editor ? m_editor->formatState() : vte::RichTextFormatState();
-          if (m_colorMenuEpoch != m_operationEpoch || !canFormatText() || st.m_inCodeBlock ||
-              (p_background && st.m_inlineCode)) {
+          if (m_colorMenuEpoch != m_operationEpoch || !canFormatText() ||
+              (p_background && m_editor->formatState().m_inlineCode)) {
             return;
           }
           const QPointer<RichTextEditor> editor(m_editor);
@@ -513,20 +478,9 @@ void RichTextViewWindow::connectEditorSignals() {
   connect(m_editor->document(), &QTextDocument::undoCommandAdded, this,
           [this]() { m_sectionNumbersUndone = false; });
   connect(m_editor->getTextEdit(), &vte::VTextEdit::contextMenuEventRequested, this,
-          [this](QContextMenuEvent *p_event, bool *p_handled, QScopedPointer<QMenu> *p_menu) {
-            if (m_imageViewer) {
-              if (p_handled) {
-                *p_handled = true;
-              }
-              if (p_menu) {
-                p_menu->reset();
-              }
-              return;
-            }
+          [this](QContextMenuEvent *p_event, bool *, QScopedPointer<QMenu> *p_menu) {
             if (p_menu && *p_menu) {
               addHeadingLinkAction(p_event, p_menu->data());
-              addPastePlainTextAction(p_menu->data());
-              addPromoteAttachmentAction(p_menu->data());
             }
           });
   connect(m_editor->getTextEdit(), &vte::VTextEdit::contentsChanged, this, [this]() {
@@ -566,7 +520,6 @@ void RichTextViewWindow::connectEditorSignals() {
 
   connect(m_editor->getTextEdit(), &QTextEdit::cursorPositionChanged, this,
           &RichTextViewWindow::updateCurrentOutlineHeading);
-  attachTextEditPositionHistory(m_editor->getTextEdit());
 
   connect(m_editor, &vte::VRichTextEditor::formatStateChanged, this,
           &RichTextViewWindow::syncToolBarState);
@@ -601,21 +554,6 @@ void RichTextViewWindow::connectEditorSignals() {
           RichTextViewWindowController::formatLinkHoverText(p_href, basePath));
     }
   });
-  connect(m_editor, &RichTextEditor::viewImageRequested, this, &RichTextViewWindow::showImage);
-  connect(m_editor, &vte::VRichTextEditor::imageActivated, this, &RichTextViewWindow::showImage);
-  connect(m_editor, &RichTextEditor::copyImageAddressRequested, this, [this](const QString &p_src) {
-    if (p_src.isEmpty()) {
-      return;
-    }
-    QUrl url(p_src);
-    if (url.isRelative() && url.authority().isEmpty() && !p_src.startsWith(QLatin1Char('#'))) {
-      const QString base = getBuffer().isValid() ? getBuffer().getResourceBasePath() : QString();
-      if (!base.isEmpty()) {
-        url = QUrl::fromLocalFile(base + QLatin1Char('/')).resolved(url);
-      }
-    }
-    ClipboardUtils::setLinkToClipboard(url.toString(QUrl::FullyEncoded));
-  });
   connect(m_editor, &RichTextEditor::editLinkRequested, this, &RichTextViewWindow::handleTypeLink);
   connect(m_editor, &RichTextEditor::applySnippetRequested, this,
           QOverload<>::of(&RichTextViewWindow::applySnippet));
@@ -638,7 +576,6 @@ void RichTextViewWindow::rebindResourceLoader() {
 
 void RichTextViewWindow::syncEditorFromBuffer() {
   ++m_operationEpoch;
-  closeImage();
   const bool old = m_propagateEditorToBuffer;
   m_propagateEditorToBuffer = false;
 
@@ -690,62 +627,58 @@ void RichTextViewWindow::syncToolBarState() {
   const bool editable = canFormatText();
   const auto st = m_editor->formatState();
 
-  const bool canInlineStyle = editable && !st.m_inCodeBlock;
-  auto setAction = [](QAction *p_act, bool p_enabled, bool p_checked = false) {
+  auto setAction = [editable](QAction *p_act, bool p_checked = false) {
     if (!p_act) {
       return;
     }
     const QSignalBlocker blocker(p_act);
-    p_act->setEnabled(p_enabled);
+    p_act->setEnabled(editable);
     if (p_act->isCheckable()) {
-      p_act->setChecked(p_enabled && p_checked);
+      p_act->setChecked(editable && p_checked);
     }
   };
 
-  setAction(m_headingAction, canInlineStyle);
+  setAction(m_headingAction);
   for (QAction *sub : m_headingLevelActions) {
     const QSignalBlocker blocker(sub);
-    sub->setEnabled(canInlineStyle);
-    sub->setChecked(canInlineStyle && sub->data().toInt() == st.m_headingLevel);
+    sub->setEnabled(editable);
+    sub->setChecked(editable && sub->data().toInt() == st.m_headingLevel);
   }
 
-  m_fontsAction->setEnabled(canInlineStyle);
-  setAction(m_boldAction, canInlineStyle, st.m_bold);
-  setAction(m_italicAction, canInlineStyle, st.m_italic);
-  setAction(m_underlineAction, canInlineStyle, st.m_underline);
-  setAction(m_strikeAction, canInlineStyle, st.m_strikethrough);
+  m_fontsAction->setEnabled(editable);
+  setAction(m_boldAction, st.m_bold);
+  setAction(m_italicAction, st.m_italic);
+  setAction(m_underlineAction, st.m_underline);
+  setAction(m_strikeAction, st.m_strikethrough);
   if (m_markAction) {
     const QSignalBlocker blocker(m_markAction);
-    const bool markEnabled = canInlineStyle && !st.m_inlineCode;
+    const bool markEnabled = editable && !st.m_inlineCode;
     m_markAction->setEnabled(markEnabled);
     m_markAction->setChecked(markEnabled && st.m_backgroundColor.isValid());
   }
   if (m_textColorAction) {
-    m_textColorAction->setEnabled(canInlineStyle);
+    m_textColorAction->setEnabled(editable);
   }
   if (m_backgroundColorAction) {
-    m_backgroundColorAction->setEnabled(canInlineStyle && !st.m_inlineCode);
+    m_backgroundColorAction->setEnabled(editable && !st.m_inlineCode);
   }
   m_clearFormattingAction->setEnabled(editable);
   const bool isTask = st.m_taskList || st.m_checkedTaskList;
-  setAction(m_unorderedListAction, editable,
-            !isTask && st.m_listStyle == QTextListFormat::ListDisc);
-  setAction(m_orderedListAction, editable,
-            !isTask && st.m_listStyle == QTextListFormat::ListDecimal);
-  setAction(m_taskListAction, editable, st.m_taskList);
-  setAction(m_checkedTaskListAction, editable, st.m_checkedTaskList);
-  setAction(m_quoteAction, editable, st.m_inBlockquote);
-  setAction(m_codeAction, canInlineStyle, st.m_inlineCode);
-  setAction(m_codeBlockAction, editable, st.m_inCodeBlock);
-  setAction(m_linkAction, editable, !st.m_linkHref.isEmpty());
-  setAction(m_imageAction, editable);
-  setAction(m_tableAction, editable);
-  setAction(m_horizontalRuleAction, editable);
+  setAction(m_unorderedListAction, !isTask && st.m_listStyle == QTextListFormat::ListDisc);
+  setAction(m_orderedListAction, !isTask && st.m_listStyle == QTextListFormat::ListDecimal);
+  setAction(m_taskListAction, st.m_taskList);
+  setAction(m_checkedTaskListAction, st.m_checkedTaskList);
+  setAction(m_quoteAction, st.m_inBlockquote);
+  setAction(m_codeAction, st.m_inlineCode);
+  setAction(m_codeBlockAction, st.m_inCodeBlock);
+  setAction(m_linkAction, !st.m_linkHref.isEmpty());
+  setAction(m_imageAction);
+  setAction(m_tableAction);
+  setAction(m_horizontalRuleAction);
 }
 
 void RichTextViewWindow::handleFonts() {
-  if (!canFormatText() || m_editor->formatState().m_inCodeBlock ||
-      QApplication::activeModalWidget()) {
+  if (!canFormatText() || QApplication::activeModalWidget()) {
     return;
   }
 
@@ -760,8 +693,7 @@ void RichTextViewWindow::handleFonts() {
   const auto initial = dialog->currentFont();
   connect(dialog, &QFontDialog::fontSelected, this,
           [this, edit, initial, epoch = m_operationEpoch](const QFont &p_font) {
-            if (epoch != m_operationEpoch || !canFormatText() ||
-                m_editor->formatState().m_inCodeBlock) {
+            if (epoch != m_operationEpoch || !canFormatText()) {
               return;
             }
 
@@ -784,11 +716,20 @@ void RichTextViewWindow::handleFonts() {
             }
 
             const bool resize = p_font.pointSize() > 0 && p_font.pointSize() != initial.pointSize();
-            if (resize) {
-              format.setFontPointSize(p_font.pointSize());
+            auto cursor = edit->textCursor();
+            const bool group = cursor.hasSelection() && resize && format.propertyCount() > 0;
+            if (group) {
+              cursor.beginEditBlock();
             }
             if (format.propertyCount() > 0) {
-              m_editor->mergeCharFormat(format);
+              edit->mergeCurrentCharFormat(format);
+            }
+            if (resize) {
+              // Use the editor's explicit-size marker so the size survives zoom and save.
+              m_editor->setFontPointSize(p_font.pointSize());
+            }
+            if (group) {
+              cursor.endEditBlock();
             }
           });
   dialog->open();
@@ -860,7 +801,7 @@ void RichTextViewWindow::insertLinkAtCursor(const QString &p_url, const QString 
 bool RichTextViewWindow::openLinkInsertDialog(
     const QString &p_title, const QString &p_initialText, const QString &p_initialUrl,
     bool p_allowRelativeBaseDir, bool p_editExistingLink,
-    const RichTextViewWindowController::InsertionIdentity &p_op, bool p_initialTextAutoGenerated) {
+    const RichTextViewWindowController::InsertionIdentity &p_op) {
   if (!isOperationCurrent(p_op)) {
     return false;
   }
@@ -873,19 +814,6 @@ bool RichTextViewWindow::openLinkInsertDialog(
   dialog->setLocationSearchContext(services, p_op.nodeId.notebookId,
                                    p_allowRelativeBaseDir ? p_op.resourceBasePath : QString(),
                                    false, p_op.bufferId);
-  if (!p_allowRelativeBaseDir && !p_op.resourceBasePath.isEmpty()) {
-    dialog->setSelfLinkBaseDir(p_op.resourceBasePath);
-  }
-  if (m_sourceAvailable && m_editor && m_editor->document() && !getBuffer().isEncrypted()) {
-    const auto liveHeadings =
-        m_outlinePublishedGeneration == m_outlineContentGeneration
-            ? m_outlineHeadings
-            : RichTextViewWindowController::extractOutlineHeadings(m_editor->document());
-    dialog->setCurrentBufferOutlineOverride(extractLiveOutlineItems(liveHeadings));
-  }
-  if (p_initialTextAutoGenerated) {
-    dialog->setInitialLinkTextAutoGenerated();
-  }
   QVector<LocationCreatedResource> createdResources;
   dialog->setResourceCreatedCallback(
       [&createdResources](const LocationCreatedResource &p_resource) {
@@ -1277,14 +1205,6 @@ void RichTextViewWindow::handleInsertFromMimeData(const QMimeData *p_source, boo
 }
 
 bool RichTextViewWindow::eventFilter(QObject *p_watched, QEvent *p_event) {
-  if (p_watched == m_editor && m_imageViewer) {
-    if (p_event->type() == QEvent::Resize) {
-      m_imageViewer->setGeometry(m_editor->rect());
-    } else if (p_event->type() == QEvent::Hide ||
-               (p_event->type() == QEvent::EnabledChange && !m_editor->isEnabled())) {
-      closeImage();
-    }
-  }
   if (!m_editor || !m_editor->getTextEdit() || p_watched != m_editor->getTextEdit()->viewport() ||
       (p_event->type() != QEvent::DragEnter && p_event->type() != QEvent::DragMove &&
        p_event->type() != QEvent::Drop)) {
@@ -1535,44 +1455,24 @@ bool RichTextViewWindow::handleSingleUrlMime(
     Q_FALLTHROUGH();
 
   case 2: {
-    const bool sameFile =
-        RichTextViewWindowController::isCurrentFile(p_op.bufferSnapshot, localFile);
     QString linkText;
     if (!localFile.isEmpty()) {
       linkText = QFileInfo(localFile).fileName();
-      if (sameFile && !urlFragment.isEmpty() && selection != 6) {
-        const QString decodedFrag = p_url.fragment(QUrl::FullyDecoded);
-        const auto headings =
-            m_outlinePublishedGeneration == m_outlineContentGeneration
-                ? m_outlineHeadings
-                : RichTextViewWindowController::extractOutlineHeadings(m_editor->document());
-        const QStringList anchors = headingAnchors(headings);
-        QString headingTitle;
-        const int idx = anchors.indexOf(decodedFrag);
-        if (idx >= 0) {
-          headingTitle = headings.at(idx).name;
-        } else {
-          for (const auto &h : headings) {
-            if (h.name.compare(decodedFrag, Qt::CaseInsensitive) == 0) {
-              headingTitle = h.name;
-              break;
-            }
-          }
-        }
-        linkText = LinkInsertUtils::resolveSelfHeadingLinkText(headingTitle, decodedFrag, linkText);
-      }
     }
     QString linkUrl;
     if (relativeLink) {
       linkUrl = RichTextViewWindowController::getRelativeLink(p_op.resourceBasePath, localFile);
       if (selection == 3) {
-        linkUrl = LinkInsertUtils::composeRelativeLink(linkUrl, urlFragment, sameFile);
+        linkUrl = LinkInsertUtils::composeRelativeLink(
+            linkUrl, urlFragment,
+            RichTextViewWindowController::isCurrentFile(p_op.bufferSnapshot, localFile));
       }
     } else {
       linkUrl = p_url.toString(QUrl::EncodeSpaces);
     }
+
     const bool inserted =
-        openLinkInsertDialog(tr("Insert Link"), linkText, linkUrl, relativeLink, false, p_op, true);
+        openLinkInsertDialog(tr("Insert Link"), linkText, linkUrl, relativeLink, false, p_op);
     if (!inserted && !createdAttachmentName.isEmpty()) {
       const bool rolledBack = RichTextViewWindowController::rollbackAttachmentIfCurrent(
           services, p_op, createdAttachmentName);
@@ -1743,36 +1643,6 @@ bool RichTextViewWindow::handleMultipleUrlsMime(
   case 3:
   case 4: {
     const bool relative = (selection == 4);
-    QVector<RichTextViewWindowController::OutlineHeading> batchHeadings;
-    QStringList batchAnchors;
-    bool batchOutlineLoaded = false;
-    auto resolveSelfHeading = [&](const QUrl &p_u, const QString &p_fallback) -> QString {
-      const QString decodedFrag = p_u.fragment(QUrl::FullyDecoded);
-      if (decodedFrag.isEmpty()) {
-        return p_fallback;
-      }
-      if (!batchOutlineLoaded) {
-        batchHeadings =
-            m_outlinePublishedGeneration == m_outlineContentGeneration
-                ? m_outlineHeadings
-                : RichTextViewWindowController::extractOutlineHeadings(m_editor->document());
-        batchAnchors = headingAnchors(batchHeadings);
-        batchOutlineLoaded = true;
-      }
-      QString headingTitle;
-      const int idx = batchAnchors.indexOf(decodedFrag);
-      if (idx >= 0) {
-        headingTitle = batchHeadings.at(idx).name;
-      } else {
-        for (const auto &h : batchHeadings) {
-          if (h.name.compare(decodedFrag, Qt::CaseInsensitive) == 0) {
-            headingTitle = h.name;
-            break;
-          }
-        }
-      }
-      return LinkInsertUtils::resolveSelfHeadingLinkText(headingTitle, decodedFrag, p_fallback);
-    };
     for (int i = 0; i < p_urls.size(); ++i) {
       if (!guard || !guard->isOperationCurrent(p_op)) {
         break;
@@ -1782,27 +1652,14 @@ bool RichTextViewWindow::handleMultipleUrlsMime(
       QString linkText;
       if (relative && u.isLocalFile()) {
         const QString local = u.toLocalFile();
-        const bool sameFile =
-            RichTextViewWindowController::isCurrentFile(p_op.bufferSnapshot, local);
         linkText = QFileInfo(local).fileName();
-        if (sameFile && u.hasFragment()) {
-          linkText = resolveSelfHeading(u, linkText);
-        }
         linkUrl = LinkInsertUtils::composeRelativeLink(
             RichTextViewWindowController::getRelativeLink(p_op.resourceBasePath, local),
-            u.fragment(QUrl::FullyEncoded), sameFile);
+            u.fragment(QUrl::FullyEncoded),
+            RichTextViewWindowController::isCurrentFile(p_op.bufferSnapshot, local));
       } else {
         linkUrl = u.toString(QUrl::EncodeSpaces);
-        if (u.isLocalFile()) {
-          const QString local = u.toLocalFile();
-          linkText = QFileInfo(local).fileName();
-          if (RichTextViewWindowController::isCurrentFile(p_op.bufferSnapshot, local) &&
-              u.hasFragment()) {
-            linkText = resolveSelfHeading(u, linkText);
-          }
-        } else {
-          linkText = linkUrl;
-        }
+        linkText = u.isLocalFile() ? QFileInfo(u.toLocalFile()).fileName() : linkUrl;
       }
       insertLinkAtCursor(linkUrl, linkText);
       anyInserted = true;
@@ -1882,82 +1739,6 @@ void RichTextViewWindow::addHeadingLinkAction(QContextMenuEvent *p_event, QMenu 
           });
   p_menu->insertAction(first, action);
   p_menu->insertSeparator(first);
-}
-
-void RichTextViewWindow::addPastePlainTextAction(QMenu *p_menu) {
-  if (!p_menu || !m_editor || m_editor->isReadOnly()) {
-    return;
-  }
-  auto *pasteAct =
-      WidgetUtils::findActionByObjectName(p_menu->actions(), QStringLiteral("edit-paste"));
-  if (!pasteAct) {
-    return;
-  }
-  const auto &editorConfig = getServices().get<ConfigMgr2>()->getEditorConfig();
-  const bool hasText = QApplication::clipboard() && !QApplication::clipboard()->text().isEmpty();
-  auto *plainAct = new QAction(tr("Paste as Plain Text"), p_menu);
-  plainAct->setObjectName(QStringLiteral("edit-paste-plain-text"));
-  plainAct->setEnabled(pasteAct->isEnabled() && hasText);
-  const QString shortcut = editorConfig.getShortcut(EditorConfig::Shortcut::AltPaste);
-  if (!shortcut.isEmpty()) {
-    WidgetUtils::addActionShortcutText(plainAct, shortcut);
-  }
-  connect(plainAct, &QAction::triggered, this,
-          [this, epoch = m_operationEpoch]() { pastePlainText(epoch); });
-  WidgetUtils::insertActionAfter(p_menu, pasteAct, plainAct);
-}
-
-void RichTextViewWindow::pastePlainText(quint64 p_epoch) {
-  if (!m_editor || !m_editor->getTextEdit() || !canMutateForEpoch(p_epoch) ||
-      m_mimeInsertionActive || m_editor->getTextEdit()->isViewportWidgetFocused()) {
-    return;
-  }
-  const QString text = QApplication::clipboard() ? QApplication::clipboard()->text() : QString();
-  if (text.isEmpty()) {
-    return;
-  }
-  auto *edit = m_editor->getTextEdit();
-  QTextCursor cursor = edit->textCursor();
-  cursor.beginEditBlock();
-  cursor.insertText(text);
-  cursor.endEditBlock();
-  edit->setTextCursor(cursor);
-}
-
-void RichTextViewWindow::showImage(const QImage &p_image, const QString &p_src) {
-  if (p_image.isNull() || !m_sourceAvailable || !isEnabled() || !m_editor) {
-    return;
-  }
-  closeImage();
-  m_imageViewer = new ImageViewer(getServices(), m_editor, ImageViewer::Mode::Overlay);
-  m_imageViewer->setObjectName(QStringLiteral("richTextImageViewer"));
-  m_imageViewer->setGeometry(m_editor->rect());
-  QByteArray rawBytes;
-  bool loaded = false;
-  if (!p_src.isEmpty() &&
-      RichTextViewWindowController::loadImageResourceBytes(getBuffer(), p_src, rawBytes)) {
-    loaded = m_imageViewer->setImageData(rawBytes);
-    rawBytes.fill('\0');
-  }
-  if (!loaded) {
-    m_imageViewer->setImage(p_image);
-  }
-  connect(m_imageViewer, &ImageViewer::closeRequested, this, [this]() {
-    closeImage();
-    if (m_editor && m_editor->getTextEdit()) {
-      m_editor->getTextEdit()->setFocus();
-    }
-  });
-  m_imageViewer->show();
-  m_imageViewer->raise();
-  m_imageViewer->setFocus();
-}
-
-void RichTextViewWindow::closeImage() {
-  if (auto viewer = std::exchange(m_imageViewer, {})) {
-    viewer->hide();
-    viewer->deleteLater();
-  }
 }
 
 void RichTextViewWindow::handleLinkActivated(const QString &p_href, bool p_fromContextMenu) {
@@ -2088,9 +1869,8 @@ void RichTextViewWindow::setupOutlineProvider() {
   m_sectionNumberTimer->setSingleShot(true);
   m_sectionNumberTimer->setInterval(500);
   connect(m_sectionNumberTimer, &QTimer::timeout, this, [this]() { applySectionNumbers(); });
-  connect(m_outlineProvider.data(), &OutlineProvider::headingClicked, this, [this](int p_idx) {
-    performExplicitJump([this, p_idx]() { navigateToOutlineHeading(p_idx, true); });
-  });
+  connect(m_outlineProvider.data(), &OutlineProvider::headingClicked, this,
+          [this](int p_idx) { navigateToOutlineHeading(p_idx, true); });
   connect(m_outlineProvider.data(), &OutlineProvider::moveRequested, this,
           [this](const OutlineMove &p_move) {
             const auto snapshot = outlineSourceSnapshot();
@@ -2771,15 +2551,6 @@ void RichTextViewWindow::restorePositionState(const ViewPositionState &p_state) 
   applyEditorPositionState(m_editor->getTextEdit(), p_state);
 }
 
-ViewPositionHistory::Entry RichTextViewWindow::captureHistoryPosition() const {
-  return m_editor ? captureTextEditHistoryPosition(m_editor->getTextEdit(), m_mode)
-                  : ViewPositionHistory::Entry{};
-}
-
-bool RichTextViewWindow::restoreHistoryPosition(const ViewPositionHistory::Entry &p_entry) {
-  return m_editor && applyTextEditHistoryPosition(m_editor->getTextEdit(), p_entry);
-}
-
 QJsonObject RichTextViewWindow::capturePersistentViewStates() const {
   return m_sourceAvailable
              ? QJsonObject{{QStringLiteral("richtext"), encodePosition(capturePositionState())}}
@@ -2872,14 +2643,14 @@ void RichTextViewWindow::updateEditorFromConfig() {
 void RichTextViewWindow::scrollUp() {
   QScrollBar *vbar = m_editor->getTextEdit()->verticalScrollBar();
   if (vbar && (vbar->minimum() != vbar->maximum())) {
-    vbar->triggerAction(QAbstractSlider::SliderSingleStepSub);
+    vbar->triggerAction(QAbstractSlider::SliderSingleStepAdd);
   }
 }
 
 void RichTextViewWindow::scrollDown() {
   QScrollBar *vbar = m_editor->getTextEdit()->verticalScrollBar();
   if (vbar && (vbar->minimum() != vbar->maximum())) {
-    vbar->triggerAction(QAbstractSlider::SliderSingleStepAdd);
+    vbar->triggerAction(QAbstractSlider::SliderSingleStepSub);
   }
 }
 
@@ -3004,7 +2775,6 @@ bool RichTextViewWindow::aboutToClose(bool p_force) {
 }
 
 void RichTextViewWindow::releaseBufferResources() {
-  closeImage();
   finalizeBufferNoteLinks();
   ViewWindow2::releaseBufferResources();
 }
@@ -3027,117 +2797,4 @@ void RichTextViewWindow::applyFileOpenSettings(const FileOpenSettings &p_setting
     showFindResult(p_settings.m_searchHighlight.m_patterns, result.m_totalMatches,
                    result.m_currentMatchIndex);
   }
-}
-
-void RichTextViewWindow::addPromoteAttachmentAction(QMenu *p_menu) {
-  if (!p_menu || !canMutateForEpoch(m_operationEpoch) || !m_editor ||
-      !m_editor->getTextEdit()->hasSelection()) {
-    return;
-  }
-  const auto &buf = getBuffer();
-  if (!buf.isValid() || !buf.isAttachmentSupported() || buf.isReadOnly() || buf.isEncrypted()) {
-    return;
-  }
-  p_menu->addSeparator();
-  auto *promoteAct = p_menu->addAction(tr("Promote as Attachment"), this,
-                                       &RichTextViewWindow::promoteSelectionAsAttachment);
-  promoteAct->setObjectName(QStringLiteral("promoteAsAttachment"));
-}
-
-void RichTextViewWindow::promoteSelectionAsAttachment() {
-  const quint64 epoch = m_operationEpoch;
-  if (!canMutateForEpoch(epoch) || !m_editor) {
-    return;
-  }
-  auto *textEdit = m_editor->getTextEdit();
-  if (!textEdit || !textEdit->hasSelection()) {
-    return;
-  }
-
-  ServiceLocator *services = &getServices();
-  auto *bufSvc = services->get<BufferService>();
-  if (!bufSvc) {
-    return;
-  }
-
-  // Capture buffer identity without calling Buffer2::getAttachmentsFolder(), which creates
-  // the assets directory on disk even if the user cancels the dialog.
-  Buffer2 bufferSnapshot = getBuffer();
-  const QString bufferId = bufferSnapshot.id();
-  const NodeIdentifier nodeId = bufferSnapshot.nodeId();
-  const QString resolvedPath = bufferSnapshot.resolvedPath();
-  const QString resourceBasePath = bufferSnapshot.getResourceBasePath();
-  if (!bufferSnapshot.isValid() || !bufferSnapshot.isAttachmentSupported() ||
-      bufferSnapshot.isReadOnly() || bufferSnapshot.isEncrypted() || resourceBasePath.isEmpty()) {
-    return;
-  }
-
-  const auto selection = textEdit->getSelection();
-  const QString selectedText = PromoteAttachmentHelper::extractSelectedText(textEdit);
-  if (!selection.isValid()) {
-    return;
-  }
-
-  const QPointer<RichTextViewWindow> guard(this);
-  const QPointer<QObject> bufSvcGuard(bufSvc->asQObject());
-  bool contentChanged = false;
-  const auto watch = connect(textEdit, &vte::VTextEdit::contentsChanged, this,
-                             [&contentChanged]() { contentChanged = true; });
-  const auto unwatch = qScopeGuard([&]() { QObject::disconnect(watch); });
-
-  const auto current = [&]() {
-    if (!guard || !bufSvcGuard || contentChanged || !canMutateForEpoch(epoch) ||
-        getBuffer().id() != bufferId || getBuffer().nodeId() != nodeId ||
-        getBuffer().resolvedPath() != resolvedPath || !(textEdit->getSelection() == selection)) {
-      return false;
-    }
-    const Buffer2 live = bufSvc->getBufferHandle(bufferId);
-    return live.isValid() && live.isAttachmentSupported() && !live.isReadOnly() &&
-           !live.isEncrypted() && live.nodeId() == nodeId && live.resolvedPath() == resolvedPath;
-  };
-
-  const QString fileName = PromoteAttachmentHelper::promptForAttachmentFileName(
-      this, bufSvc, false, QFileInfo(resolvedPath).suffix());
-  if (fileName.isEmpty() || !current()) {
-    return;
-  }
-
-  const QByteArray expectedUtf8 = selectedText.toUtf8();
-  const auto result = AttachmentController::createAttachmentWithContent(services, bufferSnapshot,
-                                                                        fileName, selectedText);
-  if (!result.isSuccess()) {
-    if (!result.filename.isEmpty() && bufSvcGuard) {
-      if (!AttachmentController::rollbackCreatedAttachment(services, bufferId, nodeId, resolvedPath,
-                                                           result.filename, expectedUtf8) &&
-          guard) {
-        showMessage(tr("Unable to clean up uncommitted attachment: %1").arg(result.filename));
-      }
-    }
-    if (guard && !result.errorMessage.isEmpty()) {
-      showMessage(result.errorMessage);
-    }
-    return;
-  }
-
-  const QString relLink =
-      RichTextViewWindowController::getRelativeLink(resourceBasePath, result.absolutePath);
-  const bool verified = AttachmentController::verifyCreatedAttachmentMatches(
-      services, bufferId, nodeId, resolvedPath, result.filename, expectedUtf8);
-  if (!current() || !verified || relLink.isEmpty()) {
-    if (bufSvcGuard) {
-      if (!AttachmentController::rollbackCreatedAttachment(services, bufferId, nodeId, resolvedPath,
-                                                           result.filename, expectedUtf8) &&
-          guard) {
-        showMessage(tr("Unable to clean up uncommitted attachment: %1").arg(result.filename));
-      }
-    }
-    return;
-  }
-
-  auto selCur = textEdit->textCursor();
-  selCur.setPosition(selection.start());
-  selCur.setPosition(selection.end(), QTextCursor::KeepAnchor);
-  textEdit->setTextCursor(selCur);
-  textEdit->clearOverriddenSelection();
-  insertLinkAtCursor(relLink, result.filename);
 }

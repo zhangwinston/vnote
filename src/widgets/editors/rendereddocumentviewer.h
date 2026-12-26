@@ -57,8 +57,6 @@ signals:
 
   void contextLinkOpenRequested(const QString &p_link);
 
-  void contextMenuAboutToShow(QMenu *p_menu);
-
 protected:
   void contextMenuEvent(QContextMenuEvent *p_event) Q_DECL_OVERRIDE;
 
