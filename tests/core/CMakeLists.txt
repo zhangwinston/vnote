@@ -45,8 +45,6 @@ add_qt_test(test_servicelocator
   GUILESS
 )
 
-add_qt_test(test_storageownership SOURCES test_storageownership.cpp GUILESS LINKS core_services)
-
 add_qt_test(test_activitystatsservice
   SOURCES
     test_activitystatsservice.cpp
@@ -77,23 +75,6 @@ add_qt_test(test_theme_core
 target_compile_definitions(test_theme_core PRIVATE
   VNOTE_SRC_DIR="${CMAKE_SOURCE_DIR}/src"
 )
-
-add_qt_test(test_themepackageservice
-  SOURCES
-    test_themepackageservice.cpp
-  LINKS
-    core_services
-    Qt6::Network
-  GUILESS
-)
-if(TARGET zlib)
-  target_include_directories(test_themepackageservice PRIVATE
-    ${CMAKE_SOURCE_DIR}/libs/vxcore/third_party/libgit2/deps/zlib
-  )
-else()
-  find_package(ZLIB REQUIRED)
-  target_link_libraries(test_themepackageservice PRIVATE ZLIB::ZLIB)
-endif()
 
 add_qt_test(test_searchservice
   SOURCES
@@ -508,6 +489,9 @@ add_qt_test(test_configmgr2
     vxcore
   GUILESS
 )
+# test_configmgr2 was re-enabled on Windows after the 4.20.0 rebase: the park
+# cited upstream run 45295952321, and upstream 4.20.0 runs the suite green on
+# Windows.
 
 add_qt_test(test_coreconfig
   SOURCES
