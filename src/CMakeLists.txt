@@ -266,8 +266,12 @@ target_compile_definitions(vnote PRIVATE
 add_subdirectory(net)
 add_subdirectory(core)
 add_subdirectory(integrations/httpapi)
-add_subdirectory(integrations/owneripc)
-add_subdirectory(cli)
+# The CLI and owner-IPC wire are upstream 4.21 additions written for Qt 6;
+# the Qt 5.15 / Windows 7 variant does not build them.
+if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
+  add_subdirectory(integrations/owneripc)
+  add_subdirectory(cli)
+endif()
 
 # Shared sync validation is compiled in core_services rather than in vnote.
 if((QT_DEFAULT_MAJOR_VERSION EQUAL 6))
