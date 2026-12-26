@@ -1,6 +1,5 @@
 #include "notebookcoreservice.h"
 
-#include <utils/qtcompat.h>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -27,7 +26,7 @@
 #include <core/services/notelinkservice.h>
 #include <core/services/noteoperationservice.h>
 #include <core/services/synclog.h>
-#include <core/services/syncsettings.h>
+#include <utils/qtcompat.h>
 #include <vxcore/notebook_json_keys.h>
 
 using namespace vnotex;
@@ -115,99 +114,13 @@ PreparedRecycleBinCleanup::operator=(PreparedRecycleBinCleanup &&p_other) noexce
 void PreparedRecycleBinCleanup::cancel() { vxcore_recycle_bin_cleanup_cancel(m_handle); }
 
 NotebookCoreService::NotebookCoreService(VxCoreContextHandle p_context, QObject *p_parent)
-    : QObject(p_parent), m_context(p_context) {
-  // Both the headless writer and desktop reader must use the registration
-  // policy. The callback is stateless and lives independently of this service.
-  if (m_context) {
-    const auto result = vxcore_context_set_dav_url_normalizer(
-        m_context,
-        [](const char *backend, const char *url, void (*setUrl)(const char *, void *), void *data) {
-          SyncSettings settings;
-          settings.m_backend = QString::fromUtf8(backend);
-          settings.m_remoteUrl = QString::fromUtf8(url);
-          const auto canonical = canonicalSyncRemoteUrl(settings);
-          if (!canonical.isEmpty())
-            setUrl(canonical.toUtf8().constData(), data);
-        });
-    if (result != VXCORE_OK)
-      qWarning() << "Could not install DAV destination normalization:"
-                 << vxcore_error_message(result);
-  }
-}
+    : QObject(p_parent), m_context(p_context) {}
 
 void NotebookCoreService::setHookManager(HookManager *p_hookMgr) { m_hookMgr = p_hookMgr; }
 
 void NotebookCoreService::setNotebookIoGate(NotebookIoGate *p_ioGate) { m_ioGate = p_ioGate; }
 
 NotebookCoreService::~NotebookCoreService() {}
-
-namespace {
-template <typename Event>
-bool nodeHookAccepted(HookManager &p_hooks, const QString &p_name, const Event &p_event,
-                      const NotebookCoreService::CommitGuard &p_guard, VxCoreError *p_result,
-                      bool p_after) {
-  if (!p_guard) {
-    const bool cancelled = p_hooks.doAction(p_name, p_event);
-    return p_after || !cancelled;
-  }
-  HookContext context;
-  const bool cancelled = p_hooks.doAction(p_name, p_event.toVariantMap(), &context);
-  if (!cancelled && !context.hasFailed())
-    return true;
-  if (p_result)
-    *p_result = p_after ? VXCORE_ERR_MUTATION_RECOVERY_REQUIRED : VXCORE_ERR_CANCELLED;
-  return false;
-}
-
-template <typename Commit>
-VxCoreError commitGuarded(NotebookIoGate *p_gate, const QString &p_id,
-                          const NotebookCoreService::CommitGuard &p_guard, VxCoreError *p_result,
-                          Commit p_commit) {
-  const auto run = [&]() -> VxCoreError {
-    if (!p_guard)
-      return p_commit();
-    if (!p_gate)
-      return VXCORE_ERR_NOT_INITIALIZED;
-    NotebookIoGate::ScopedTryLock lock(*p_gate, p_id, 0);
-    if (!lock.isLocked())
-      return VXCORE_ERR_BUSY;
-    return p_guard() ? p_commit() : VXCORE_ERR_FILE_CHANGED_OUTSIDE;
-  };
-  const auto error = run();
-  if (p_result)
-    *p_result = error;
-  return error;
-}
-} // namespace
-
-VxCoreError NotebookCoreService::registerOwnerNotebook(const QString &p_root, const QString &p_name,
-                                                       NotebookType p_type, bool p_create,
-                                                       QString &p_id, bool &p_created) {
-  char *id = nullptr;
-  const auto error = vxcore_notebook_owner_register(
-      m_context, p_root.toUtf8().constData(), p_name.toUtf8().constData(),
-      static_cast<VxCoreNotebookType>(p_type), p_create, &id, &p_created);
-  p_id = cstrToQString(id);
-  if (error == VXCORE_OK) {
-    const bool notified = notifyNotebookOpened(p_root, p_id, false);
-    emit ownerRegistrationChanged();
-    if (!notified)
-      return VXCORE_ERR_MUTATION_RECOVERY_REQUIRED;
-  }
-  return error;
-}
-
-VxCoreError NotebookCoreService::prepareOwnerMutation(const QString &p_notebookId) {
-  return vxcore_notebook_prepare_owner_mutation(m_context, p_notebookId.toUtf8().constData());
-}
-
-VxCoreError NotebookCoreService::checkOwnerClose(const QString &p_notebookId) const {
-  return vxcore_notebook_check_owner_close(m_context, p_notebookId.toUtf8().constData());
-}
-
-VxCoreError NotebookCoreService::checkTransferState(const QString &p_notebookId) const {
-  return vxcore_notebook_check_transfer_state(m_context, p_notebookId.toUtf8().constData());
-}
 
 // Notebook operations.
 QString NotebookCoreService::createNotebook(const QString &p_path, const QString &p_configJson,
@@ -254,57 +167,21 @@ QString NotebookCoreService::openNotebookEx(const QString &p_path, const QString
     return QString();
   }
   const QString resolvedId = cstrToQString(notebookId);
-  if (!resolvedId.isEmpty()) {
-    notifyNotebookOpened(p_path, resolvedId, false);
-  }
-  return resolvedId;
-}
 
-bool NotebookCoreService::notifyNotebookOpened(const QString &p_path, const QString &p_id,
-                                               bool p_fromClone) {
-  if (m_hookMgr) {
+  // Fire NotebookAfterOpen hook so other modules (e.g., SyncService) can
+  // reconcile per-process runtime state with persisted on-disk config.
+  // Matches openNotebook's behavior; the underlying notebook ID is the same
+  // regardless of whether the caller went through the legacy shim.
+  if (!resolvedId.isEmpty() && m_hookMgr) {
     NotebookOpenEvent event;
-    event.notebookId = p_id;
+    event.notebookId = resolvedId;
     event.rootFolder = p_path;
-    event.fromClone = p_fromClone;
-    event.notebookName =
-        getNotebookConfig(p_id).value(QLatin1String(vxcore::kJsonKeyName)).toString();
-    HookContext context;
-    m_hookMgr->doAction(HookNames::NotebookAfterOpen, event.toVariantMap(), &context);
-    return !context.hasFailed();
+    const QJsonObject cfg = getNotebookConfig(resolvedId);
+    event.notebookName = cfg.value(QLatin1String(vxcore::kJsonKeyName)).toString();
+    m_hookMgr->doAction(HookNames::NotebookAfterOpen, event);
   }
-  return true;
-}
 
-QString NotebookCoreService::downloadNotebookFromUrl(const QString &p_targetDir,
-                                                     const QString &p_configJson,
-                                                     const QString &p_credentialsJson,
-                                                     VxCoreSyncCancellation *p_cancellationToken,
-                                                     VxCoreError &p_error) {
-  if (!checkContext()) {
-    p_error = VXCORE_ERR_NOT_INITIALIZED;
-    return {};
-  }
-  char *id = nullptr;
-  p_error = vxcore_sync_download_cancellable(
-      m_context, p_targetDir.toUtf8().constData(), p_configJson.toUtf8().constData(),
-      p_credentialsJson.isEmpty() ? nullptr : p_credentialsJson.toUtf8().constData(),
-      p_cancellationToken, &id);
-  return p_error == VXCORE_OK ? cstrToQString(id) : QString();
-}
-
-VxCoreError NotebookCoreService::openDownloadedNotebook(const QString &p_path,
-                                                        const QString &p_downloadedId) {
-  if (!checkContext()) {
-    return VXCORE_ERR_NOT_INITIALIZED;
-  }
-  const auto error = vxcore_sync_open_download(m_context, p_path.toUtf8().constData(),
-                                               p_downloadedId.toUtf8().constData());
-  if (error == VXCORE_OK) {
-    notifyNotebookCloned(p_path, p_downloadedId);
-    notifyNotebookOpened(p_path, p_downloadedId, true);
-  }
-  return error;
+  return resolvedId;
 }
 
 QString NotebookCoreService::cloneNotebookFromUrl(const QString &p_targetDir,
@@ -347,28 +224,32 @@ QString NotebookCoreService::cloneNotebookFromUrl(const QString &p_targetDir,
     return QString();
   }
   const QString resolvedId = cstrToQString(notebookId);
-  if (!resolvedId.isEmpty()) {
-    notifyNotebookCloned(p_targetDir, resolvedId);
+  if (resolvedId.isEmpty()) {
+    return QString();
   }
+
+  // Determine read-only state for the hook payload. The clone path itself
+  // does NOT set RO (caller's responsibility per snapshot-only MVP); we
+  // query vxcore so the hook reflects the runtime truth even if a future
+  // caller flips RO between clone and hook delivery.
+  bool readOnly = false;
+  const QByteArray idBytes = resolvedId.toUtf8();
+  vxcore_notebook_is_read_only(m_context, idBytes.constData(), &readOnly);
+
+  // Fire NotebookAfterClone hook only on success so plugins never receive
+  // a false-positive clone notification (per T20 acceptance criteria).
+  if (m_hookMgr) {
+    NotebookCloneEvent event;
+    event.notebookId = resolvedId;
+    event.targetDir = p_targetDir;
+    event.isReadOnly = readOnly;
+    m_hookMgr->doAction(HookNames::NotebookAfterClone, event);
+  }
+
   return resolvedId;
 }
 
-void NotebookCoreService::notifyNotebookCloned(const QString &p_path, const QString &p_id) {
-  if (m_hookMgr) {
-    NotebookCloneEvent event;
-    event.notebookId = p_id;
-    event.targetDir = p_path;
-    event.isReadOnly = isNotebookReadOnly(p_id);
-    // Legacy synchronous callers may still run on a private worker. Never
-    // block one waiting for a GUI thread that could be joining it.
-    QMetaObject::invokeMethod(m_hookMgr, [hooks = m_hookMgr, event]() {
-      hooks->doAction(HookNames::NotebookAfterClone, event);
-    });
-  }
-}
-
-bool NotebookCoreService::closeNotebook(const QString &p_notebookId, QString *p_errorMessage,
-                                        const CommitGuard &p_guard, VxCoreError *p_result) {
+bool NotebookCoreService::closeNotebook(const QString &p_notebookId, QString *p_errorMessage) {
   // Always clear at entry so a caller-owned QString can never carry a stale
   // reason from a previous call into this one.
   if (p_errorMessage) {
@@ -384,8 +265,7 @@ bool NotebookCoreService::closeNotebook(const QString &p_notebookId, QString *p_
     NotebookCloseEvent event;
     event.notebookId = p_notebookId;
     HookContext ctx;
-    if (m_hookMgr->doAction(HookNames::NotebookBeforeClose, event, &ctx) ||
-        (p_guard && ctx.hasFailed())) {
+    if (m_hookMgr->doAction(HookNames::NotebookBeforeClose, event, &ctx)) {
       // The handler that cancelled may have stashed a user-visible reason.
       // This is the in-band channel that replaces the modal SyncService used to
       // pop from inside core_services (which is deliberately Qt-Widgets-free).
@@ -396,9 +276,7 @@ bool NotebookCoreService::closeNotebook(const QString &p_notebookId, QString *p_
     }
   }
 
-  const auto err = commitGuarded(m_ioGate, p_notebookId, p_guard, p_result, [&] {
-    return vxcore_notebook_close(m_context, p_notebookId.toUtf8().constData());
-  });
+  VxCoreError err = vxcore_notebook_close(m_context, p_notebookId.toUtf8().constData());
   if (err != VXCORE_OK) {
     qWarning() << "closeNotebook failed:" << QString::fromUtf8(vxcore_error_message(err));
     return false;
@@ -408,13 +286,7 @@ bool NotebookCoreService::closeNotebook(const QString &p_notebookId, QString *p_
   if (m_hookMgr) {
     NotebookCloseEvent event;
     event.notebookId = p_notebookId;
-    HookContext context;
-    m_hookMgr->doAction(HookNames::NotebookAfterClose, event, &context);
-    if (p_guard && context.hasFailed()) {
-      if (p_result)
-        *p_result = VXCORE_ERR_MUTATION_RECOVERY_REQUIRED;
-      return false;
-    }
+    m_hookMgr->doAction(HookNames::NotebookAfterClose, event);
   }
 
   return true;
@@ -1305,8 +1177,7 @@ void NotebookCoreService::setLastSyncUtc(const QString &p_notebookId, qint64 p_u
 
 // Folder operations.
 QString NotebookCoreService::createFolder(const QString &p_notebookId, const QString &p_parentPath,
-                                          const QString &p_folderName, const CommitGuard &p_guard,
-                                          VxCoreError *p_result) {
+                                          const QString &p_folderName) {
   qCDebug(syncCategory) << "NotebookCoreService::createFolder: entry notebookId:" << p_notebookId
                         << "parentPath:" << p_parentPath << "name:" << p_folderName;
   if (!checkContext()) {
@@ -1314,11 +1185,9 @@ QString NotebookCoreService::createFolder(const QString &p_notebookId, const QSt
   }
 
   char *folderId = nullptr;
-  const auto err = commitGuarded(m_ioGate, p_notebookId, p_guard, p_result, [&] {
-    return vxcore_folder_create(m_context, p_notebookId.toUtf8().constData(),
-                                p_parentPath.toUtf8().constData(),
-                                p_folderName.toUtf8().constData(), &folderId);
-  });
+  VxCoreError err = vxcore_folder_create(m_context, p_notebookId.toUtf8().constData(),
+                                         p_parentPath.toUtf8().constData(),
+                                         p_folderName.toUtf8().constData(), &folderId);
   qCDebug(syncCategory) << "NotebookCoreService::createFolder: vxResult:" << static_cast<int>(err)
                         << "newFolderId:"
                         << (folderId ? QString::fromUtf8(folderId) : QStringLiteral("(null)"));
@@ -1441,8 +1310,7 @@ QJsonObject NotebookCoreService::getFolderMetadata(const QString &p_notebookId,
 }
 
 bool NotebookCoreService::renameFolder(const QString &p_notebookId, const QString &p_folderPath,
-                                       const QString &p_newName, QString *p_error,
-                                       const CommitGuard &p_guard, VxCoreError *p_result) {
+                                       const QString &p_newName, QString *p_error) {
   if (p_error) {
     p_error->clear();
   }
@@ -1461,8 +1329,7 @@ bool NotebookCoreService::renameFolder(const QString &p_notebookId, const QStrin
     event.isFolder = true;
     event.oldName = p_folderPath.mid(p_folderPath.lastIndexOf(QLatin1Char('/')) + 1);
     event.newName = p_newName;
-    if (!nodeHookAccepted(*m_hookMgr, HookNames::NodeBeforeRename, event, p_guard, p_result,
-                          false)) {
+    if (m_hookMgr->doAction(HookNames::NodeBeforeRename, event)) {
       if (p_error) {
         *p_error = tr("Operation was cancelled by a plugin or hook.");
       }
@@ -1471,10 +1338,9 @@ bool NotebookCoreService::renameFolder(const QString &p_notebookId, const QStrin
   }
 
   emit folderRenameStarted(p_notebookId);
-  const auto err = commitGuarded(m_ioGate, p_notebookId, p_guard, p_result, [&] {
-    return vxcore_node_rename(m_context, p_notebookId.toUtf8().constData(),
-                              p_folderPath.toUtf8().constData(), p_newName.toUtf8().constData());
-  });
+  VxCoreError err =
+      vxcore_node_rename(m_context, p_notebookId.toUtf8().constData(),
+                         p_folderPath.toUtf8().constData(), p_newName.toUtf8().constData());
   // Capture diagnostic detail immediately before emitting folderRenameFinished,
   // whose connected slots may call back into vxcore and overwrite last_error.
   const QString errDetail =
@@ -1498,15 +1364,14 @@ bool NotebookCoreService::renameFolder(const QString &p_notebookId, const QStrin
     event.isFolder = true;
     event.oldName = p_folderPath.mid(p_folderPath.lastIndexOf(QLatin1Char('/')) + 1);
     event.newName = p_newName;
-    return nodeHookAccepted(*m_hookMgr, HookNames::NodeAfterRename, event, p_guard, p_result, true);
+    m_hookMgr->doAction(HookNames::NodeAfterRename, event);
   }
 
   return true;
 }
 
 bool NotebookCoreService::moveFolder(const QString &p_notebookId, const QString &p_srcPath,
-                                     const QString &p_destParentPath, QString *p_error,
-                                     const CommitGuard &p_guard, VxCoreError *p_result) {
+                                     const QString &p_destParentPath, QString *p_error) {
   if (p_error) {
     p_error->clear();
   }
@@ -1525,7 +1390,7 @@ bool NotebookCoreService::moveFolder(const QString &p_notebookId, const QString 
     event.isFolder = true;
     event.name = p_srcPath.mid(p_srcPath.lastIndexOf(QLatin1Char('/')) + 1);
     event.operation = QStringLiteral("move");
-    if (!nodeHookAccepted(*m_hookMgr, HookNames::NodeBeforeMove, event, p_guard, p_result, false)) {
+    if (m_hookMgr->doAction(HookNames::NodeBeforeMove, event)) {
       if (p_error) {
         *p_error = tr("Operation was cancelled by a plugin or hook.");
       }
@@ -1533,10 +1398,9 @@ bool NotebookCoreService::moveFolder(const QString &p_notebookId, const QString 
     }
   }
 
-  const auto err = commitGuarded(m_ioGate, p_notebookId, p_guard, p_result, [&] {
-    return vxcore_node_move(m_context, p_notebookId.toUtf8().constData(),
-                            p_srcPath.toUtf8().constData(), p_destParentPath.toUtf8().constData());
-  });
+  VxCoreError err =
+      vxcore_node_move(m_context, p_notebookId.toUtf8().constData(), p_srcPath.toUtf8().constData(),
+                       p_destParentPath.toUtf8().constData());
   if (err != VXCORE_OK) {
     const QString destDisplay = p_destParentPath.isEmpty() ? QStringLiteral(".") : p_destParentPath;
     const QString errDetail =
@@ -1563,8 +1427,7 @@ bool NotebookCoreService::moveFolder(const QString &p_notebookId, const QString 
     moveEvent.oldRelativePath = p_srcPath;
     moveEvent.newRelativePath = newPath;
     moveEvent.isFolder = true;
-    return nodeHookAccepted(*m_hookMgr, HookNames::NodeAfterMove, moveEvent, p_guard, p_result,
-                            true);
+    m_hookMgr->doAction(HookNames::NodeAfterMove, moveEvent);
   }
   return true;
 }
@@ -2040,31 +1903,6 @@ QString NotebookCoreService::getAvailableName(const QString &p_notebookId,
   return cstrToQString(availableName);
 }
 
-VxCoreError NotebookCoreService::prepareOfflineWrite(const QString &p_notebookId,
-                                                     const QString &p_source,
-                                                     const QString &p_target) {
-  return vxcore_notebook_prepare_offline_write(m_context, p_notebookId.toUtf8().constData(),
-                                               p_source.toUtf8().constData(),
-                                               p_target.toUtf8().constData());
-}
-
-QString NotebookCoreService::pendingOfflineSync(const QString &p_notebookId) const {
-  char *generation = nullptr;
-  const auto error = vxcore_notebook_get_pending_offline_sync(
-      m_context, p_notebookId.toUtf8().constData(), &generation);
-  if (error != VXCORE_OK) {
-    qWarning() << "Could not check pending offline sync:" << vxcore_error_message(error);
-    return {};
-  }
-  return cstrToQString(generation);
-}
-
-bool NotebookCoreService::acknowledgeOfflineSync(const QString &p_notebookId,
-                                                 const QString &p_generation) const {
-  return vxcore_notebook_ack_offline_sync(m_context, p_notebookId.toUtf8().constData(),
-                                          p_generation.toUtf8().constData()) == VXCORE_OK;
-}
-
 // File operations.
 QString NotebookCoreService::createFile(const QString &p_notebookId, const QString &p_folderPath,
                                         const QString &p_fileName) {
@@ -2140,7 +1978,7 @@ NoteOperationResult NotebookCoreService::createFileWithContent(
     const QFileInfo before(path);
     if ((!external && isNotebookReadOnly(p_notebookId)) ||
         (!p_exactName && availableName() != request.name) || before.exists() ||
-        before.isSymbolicLink() || before.isJunction())
+        fileInfoIsSymbolicLink(before) || fileInfoIsJunction(before))
       return fail(QStringLiteral("precondition_failed"), tr("The file destination changed."));
     if (p_assets && (p_exactName || p_assets->source.nodeId().notebookId != p_notebookId ||
                      !p_assets->validSources(*this)))
@@ -2155,7 +1993,7 @@ NoteOperationResult NotebookCoreService::createFileWithContent(
       // These paths bypass native CreateFile for missing indexed bodies. Check
       // every parent component as well as canonical notebook containment.
       for (QFileInfo part = folderInfo;; part = QFileInfo(part.absolutePath())) {
-        if (part.isSymbolicLink() || part.isJunction())
+        if (fileInfoIsSymbolicLink(part) || fileInfoIsJunction(part))
           return fail(QStringLiteral("unavailable"), tr("The destination folder is unavailable."));
         if (part.isRoot())
           break;
@@ -2214,12 +2052,14 @@ NoteOperationResult NotebookCoreService::createFileWithContent(
       // A metadata-only empty create is not a saved body.
       result.saved = false;
       if (error != VXCORE_OK) {
+        result.committed = result.committed || QFileInfo::exists(path);
+        result.recoveryRequired = result.committed;
         return fail(QStringLiteral("create_failed"),
                     QString::fromUtf8(vxcore_error_message(error)));
       }
     }
     const QFileInfo created(path);
-    if (!created.isFile() || created.isSymbolicLink() || created.isJunction() ||
+    if (!created.isFile() || fileInfoIsSymbolicLink(created) || fileInfoIsJunction(created) ||
         created.size() != 0 ||
         (!external && !reconcileRaw &&
          (result.nodeId.isEmpty() ||
@@ -2479,13 +2319,16 @@ VxCoreError NotebookCoreService::commitFileMutation(const NoteOperationRequest &
   const bool guardedMetadata =
       bool(p_request.authorized) &&
       (p_request.kind == NoteOperationKind::Create || p_request.kind == NoteOperationKind::Rename);
-  QString destination;
+  QString destination, destinationPath;
+  bool destinationExisted = false;
   if (guardedMetadata) {
     const auto parent = p_request.kind == NoteOperationKind::Create
                             ? p_request.relativePath
                             : p_request.relativePath.left(
                                   qMax(0, p_request.relativePath.lastIndexOf(QLatin1Char('/'))));
     destination = parent.isEmpty() ? p_request.name : parent + QLatin1Char('/') + p_request.name;
+    destinationPath = buildAbsolutePath(p_request.notebookId, destination);
+    destinationExisted = QFileInfo::exists(destinationPath);
   }
   VxCoreError error = VXCORE_ERR_UNSUPPORTED;
   if (p_request.kind == NoteOperationKind::Create) {
@@ -2515,21 +2358,19 @@ VxCoreError NotebookCoreService::commitFileMutation(const NoteOperationRequest &
         error = VXCORE_ERR_INVALID_STATE;
       }
     }
-  } else if (error == VXCORE_ERR_MUTATION_RECOVERY_REQUIRED ||
-             error == VXCORE_ERR_INTENT_RECOVERY_REQUIRED) {
-    // Neither an outstanding journal nor an occupied destination proves publication.
-    p_result->committed = error == VXCORE_ERR_MUTATION_RECOVERY_REQUIRED;
+  } else if (guardedMetadata && !destinationExisted && QFileInfo(destinationPath).isFile()) {
+    // RenameFile/CreateFile can fail after publishing content but before the
+    // final folder/index update. Preserve it and require reconciliation.
+    p_result->committed = true;
     p_result->saved = false;
     p_result->recoveryRequired = true;
-    if (guardedMetadata && p_result->committed)
-      p_result->relativePath = destination;
+    p_result->relativePath = destination;
   }
   return error;
 }
 
 bool NotebookCoreService::moveFile(const QString &p_notebookId, const QString &p_srcFilePath,
-                                   const QString &p_destFolderPath, QString *p_error,
-                                   const CommitGuard &p_guard, VxCoreError *p_result) {
+                                   const QString &p_destFolderPath, QString *p_error) {
   if (p_error) {
     p_error->clear();
   }
@@ -2548,7 +2389,7 @@ bool NotebookCoreService::moveFile(const QString &p_notebookId, const QString &p
     event.isFolder = false;
     event.name = p_srcFilePath.mid(p_srcFilePath.lastIndexOf(QLatin1Char('/')) + 1);
     event.operation = QStringLiteral("move");
-    if (!nodeHookAccepted(*m_hookMgr, HookNames::NodeBeforeMove, event, p_guard, p_result, false)) {
+    if (m_hookMgr->doAction(HookNames::NodeBeforeMove, event)) {
       if (p_error) {
         *p_error = tr("Operation was cancelled by a plugin or hook.");
       }
@@ -2556,11 +2397,9 @@ bool NotebookCoreService::moveFile(const QString &p_notebookId, const QString &p
     }
   }
 
-  const auto err = commitGuarded(m_ioGate, p_notebookId, p_guard, p_result, [&] {
-    const auto move = p_guard ? vxcore_node_move_managed : vxcore_node_move;
-    return move(m_context, p_notebookId.toUtf8().constData(), p_srcFilePath.toUtf8().constData(),
-                p_destFolderPath.toUtf8().constData());
-  });
+  VxCoreError err =
+      vxcore_node_move(m_context, p_notebookId.toUtf8().constData(),
+                       p_srcFilePath.toUtf8().constData(), p_destFolderPath.toUtf8().constData());
   if (err != VXCORE_OK) {
     const QString destDisplay = p_destFolderPath.isEmpty() ? QStringLiteral(".") : p_destFolderPath;
     const QString errDetail =
@@ -2587,8 +2426,7 @@ bool NotebookCoreService::moveFile(const QString &p_notebookId, const QString &p
     moveEvent.oldRelativePath = p_srcFilePath;
     moveEvent.newRelativePath = newPath;
     moveEvent.isFolder = false;
-    return nodeHookAccepted(*m_hookMgr, HookNames::NodeAfterMove, moveEvent, p_guard, p_result,
-                            true);
+    m_hookMgr->doAction(HookNames::NodeAfterMove, moveEvent);
   }
   return true;
 }
