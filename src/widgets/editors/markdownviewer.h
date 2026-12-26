@@ -33,9 +33,6 @@ public:
   MarkdownViewerContextInfo populateContextInfo() const;
 
 private:
-  void showEvent(QShowEvent *p_event) override;
-  void configureReaderSceneGraph();
-
   void addContextActions(QMenu *p_menu, QContextMenuEvent *p_event, bool p_onImage) override;
   void handleCrossCopy(QClipboard::Mode p_mode);
 

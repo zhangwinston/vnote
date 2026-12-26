@@ -56,7 +56,6 @@ target_sources(vnote PRIVATE
     dialogs/settings/shortcutspage.cpp dialogs/settings/shortcutspage.h
     dialogs/settings/syncpage.cpp dialogs/settings/syncpage.h
     dialogs/settings/texteditorpage.cpp dialogs/settings/texteditorpage.h
-    dialogs/settings/addthemedialog.cpp dialogs/settings/addthemedialog.h
     dialogs/settings/themepage.cpp dialogs/settings/themepage.h
     dialogs/settings/unitedentrypage.cpp dialogs/settings/unitedentrypage.h
     dialogs/settings/inputmodepage.cpp dialogs/settings/inputmodepage.h
@@ -77,7 +76,6 @@ target_sources(vnote PRIVATE
     editors/imageuploadplaceholder.cpp editors/imageuploadplaceholder.h
     editors/linkinsertutils.cpp editors/linkinsertutils.h
     editors/markdowneditor.cpp editors/markdowneditor.h
-    editors/markdowntagcompleter.cpp editors/markdowntagcompleter.h
     editors/markdowntable.cpp editors/markdowntable.h
     editors/markdowntablehelper.cpp editors/markdowntablehelper.h
     editors/markdownviewer.cpp editors/markdownviewer.h

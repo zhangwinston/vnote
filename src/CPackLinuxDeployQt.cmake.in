@@ -26,23 +26,12 @@ if(_typst_enabled)
     list(APPEND _typst_deploy_args -l "${_typst_installed_library}")
 endif()
 
-# linuxdeploy puts both executables in usr/bin, independent of the system
-# install prefix. Do not ship a second CLI under, e.g., usr/local/bin.
-set(_vx_cli "@VX_APPIMAGE_DEST_DIR@/usr/bin/vnote-cli")
-set(_vx_installed_cli "@VX_APPIMAGE_DEST_DIR@@CMAKE_INSTALL_FULL_BINDIR@/vnote-cli")
-if(NOT _vx_installed_cli STREQUAL _vx_cli)
-    file(REMOVE "${_vx_installed_cli}")
-endif()
-
 execute_process(
     COMMAND "@CMAKE_COMMAND@" -E env "QMAKE=@QMAKE_EXECUTABLE@"
         "LD_LIBRARY_PATH=/usr/local/lib64:$ENV{LD_LIBRARY_PATH}"
         "@LINUXDEPLOY_EXECUTABLE@" --plugin=qt --output=appimage
         "--appdir=@VX_APPIMAGE_DEST_DIR@"
-        -e "@CMAKE_CURRENT_BINARY_DIR@/vnote" -e "@CMAKE_CURRENT_BINARY_DIR@/cli/vnote-cli"
-        -l "${_typst_installed_library}"
-
--e "@CMAKE_CURRENT_BINARY_DIR@/vnote" ${_typst_deploy_args}
+        -e "@CMAKE_CURRENT_BINARY_DIR@/vnote" ${_typst_deploy_args}
         -d "@VX_APPIMAGE_DESKTOP_FILE@"
         -i "@CMAKE_CURRENT_LIST_DIR@/data/core/logo/64x64/vnote.png"
         @VX_EXTRA_DEPLOY_LIBS@
@@ -51,12 +40,10 @@ execute_process(
 if(NOT _typst_linuxdeploy_result STREQUAL "0")
     message(FATAL_ERROR "linuxdeploy failed: ${_typst_linuxdeploy_result}")
 endif()
-if(NOT EXISTS "${_vx_cli}")
-    message(FATAL_ERROR "Missing AppDir CLI: ${_vx_cli}")
-endif()
-file(GLOB_RECURSE _typst_packaged_libraries "@VX_APPIMAGE_DEST_DIR@/libvtextedit_typst.so.1")
-file(GLOB_RECURSE _typst_qt_pdf "@VX_APPIMAGE_DEST_DIR@/libQt6Pdf.so*")
-if(NOT _typst_packaged_libraries OR NOT _typst_qt_pdf)
-    message(FATAL_ERROR "AppDir is missing the Typst library or Qt6Pdf runtime")
-
+if(_typst_enabled)
+    file(GLOB_RECURSE _typst_packaged_libraries "@VX_APPIMAGE_DEST_DIR@/libvtextedit_typst.so.1")
+    file(GLOB_RECURSE _typst_qt_pdf "@VX_APPIMAGE_DEST_DIR@/libQt6Pdf.so*")
+    if(NOT _typst_packaged_libraries OR NOT _typst_qt_pdf)
+        message(FATAL_ERROR "AppDir is missing the Typst library or Qt6Pdf runtime")
+    endif()
 endif()

@@ -23,7 +23,6 @@
 #include <QPrinter>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QSet>
@@ -36,12 +35,13 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
-#include <functional>
 #include <QToolBar>
 #include <QToolButton>
 #include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
+// QWebEngineLoadingInfo and QWebEnginePage::loadingChanged are Qt 6.8+;
+// Qt 5 falls back to loadFinished(bool) below.
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QWebEngineLoadingInfo>
 #endif
@@ -49,6 +49,7 @@
 #include <QWindow>
 
 #include <algorithm>
+#include <functional>
 #include <stdexcept>
 
 #include <vtextedit/markdowndocument.h>
@@ -163,7 +164,8 @@ MarkdownViewWindow2::MarkdownViewWindow2(ServiceLocator &p_services, const Buffe
             if (!p_result.error.isEmpty()) {
               showMessage(tr("Unable to render Markdown"));
               if (m_printPending) {
-                resetPrinter();
+                m_printPending = false;
+                m_printer.reset();
               }
               return;
             }
@@ -191,20 +193,9 @@ MarkdownViewWindow2::MarkdownViewWindow2(ServiceLocator &p_services, const Buffe
     }
     refreshEditorWebJobs();
   });
-  connect(m_webJobs, &MarkdownWebJobController::operationCancelled, this,
-          [this](const QString &p_operation, quint64, quint64 p_timeStamp) {
-            if (p_operation == QStringLiteral("markdown.htmlToMarkdown") &&
-                m_htmlToMarkdownPending && m_htmlToMarkdownTimeStamp == p_timeStamp) {
-              clearHtmlToMarkdownPending();
-            }
-          });
   connect(m_webJobs, &MarkdownWebJobController::operationFailed, this,
-          [this](const QString &p_operation, quint64, quint64 p_timeStamp, const QString &) {
+          [this](const QString &p_operation, quint64, quint64, const QString &) {
             if (p_operation == QStringLiteral("markdown.htmlToMarkdown")) {
-              if (!m_htmlToMarkdownPending || m_htmlToMarkdownTimeStamp != p_timeStamp) {
-                return;
-              }
-              clearHtmlToMarkdownPending();
               showMessage(tr("Unable to convert HTML to Markdown"));
             }
           });
@@ -495,7 +486,7 @@ MarkdownViewWindow2::~MarkdownViewWindow2() {
   if (auto *links = getServices().get<NoteLinkService>()) {
     links->unregisterDraftHistory(getBuffer().id(), this);
   }
-  stopInactiveReaderTimer();
+  m_inactiveReaderTimer->stop();
   invalidateNativeRender(true);
   m_nativeRender->revoke();
   cancelEditorImageView();
@@ -505,10 +496,10 @@ MarkdownViewWindow2::~MarkdownViewWindow2() {
   }
   delete m_debugViewer;
   m_debugViewer = nullptr;
-  clearHtmlToMarkdownPending();
   m_webJobs->revoke();
   m_webJobHost->releaseProtectedSession();
   releaseProtectedView();
+  // Disconnect controller signals to prevent delivery to a destroyed widget.
   if (m_imageHostController) {
     disconnect(m_imageHostController, nullptr, this, nullptr);
   }
@@ -553,10 +544,9 @@ void MarkdownViewWindow2::releaseProtectedView() {
   m_outlinePublishedRevision = -1;
   emit outlineSourceChanged();
   m_readerResourcesSuspended = true;
-  stopInactiveReaderTimer();
+  m_inactiveReaderTimer->stop();
   m_inactiveReaderFileOpenSettings.reset();
   m_restoreReaderStatePending = false;
-  clearHtmlToMarkdownPending();
   m_webJobs->revoke();
   invalidateNativeRender(true);
   m_nativeRender->revoke();
@@ -575,7 +565,6 @@ void MarkdownViewWindow2::releaseProtectedView() {
   }
   delete m_previewHelper;
   m_previewHelper = nullptr;
-  m_htmlToMarkdownStatusColumn = -1;
   setStatusBarDef(StatusBarDef());
   delete m_statusBinder;
   m_statusBinder = nullptr;
@@ -609,7 +598,6 @@ void MarkdownViewWindow2::retireReader() {
 
 void MarkdownViewWindow2::releaseBufferResources() {
   m_rebindingBuffer = true;
-  clearHtmlToMarkdownPending();
   m_comments->unbind();
   m_pendingPersistentLine = -1;
   m_pendingSourcePosition = {};
@@ -629,7 +617,7 @@ void MarkdownViewWindow2::releaseBufferResources() {
   setPresentationMode(false);
   setDebugVisible(false);
   updateEditSectionNumberOptions(false);
-  stopInactiveReaderTimer();
+  m_inactiveReaderTimer->stop();
   m_inactiveReaderFileOpenSettings.reset();
   m_restoreReaderStatePending = false;
   m_pendingAnchor.clear();
@@ -648,7 +636,6 @@ void MarkdownViewWindow2::releaseBufferResources() {
     m_viewer->hide();
   }
   m_inactiveReaderState.m_topLineNumber = -1;
-  m_inactiveReaderState.m_persistentReadRevision = -1;
   m_viewerReady = false;
   m_viewerPageInitialized = false;
   if (m_printer) {
@@ -741,15 +728,6 @@ void MarkdownViewWindow2::setupUI() {
     m_statusBinder = new EditorStatusBarBinder(this);
     auto def = m_statusBinder->buildDef(); // no editor yet
 
-    {
-      StatusBarColumn converting;
-      converting.type = StatusBarColumnType::Label;
-      converting.visible = false;
-      converting.text = tr("Converting HTML to Markdown...");
-      m_htmlToMarkdownStatusColumn = def.size();
-      def << converting;
-    }
-
     int encodingIndex = -1;
     if (isEncodingSupported() && getBuffer().isFileBacked()) {
       StatusBarColumn encoding;
@@ -762,6 +740,7 @@ void MarkdownViewWindow2::setupUI() {
     if (encodingIndex >= 0 && statusBar()) {
       statusBar()->setColumnWidget(encodingIndex, ensureEncodingButton());
     }
+
     // Read-mode auto-hide: only show the floating bar for transient messages.
     if (statusBar()) {
       connect(statusBar(), &StatusBar::messageVisibilityChanged, this, [this](bool p_visible) {
@@ -1222,6 +1201,7 @@ void MarkdownViewWindow2::handlePrint() {
   }
 }
 
+
 void MarkdownViewWindow2::printDocument(const QSharedPointer<QPrinter> &p_printer) {
   if (!p_printer || m_printPending || m_printer || getBuffer().isEncrypted() || !isEnabled() ||
       !getBuffer().isValid() || !m_sourceAvailable || m_rebindingBuffer) {
@@ -1236,7 +1216,7 @@ void MarkdownViewWindow2::printDocument(const QSharedPointer<QPrinter> &p_printe
   m_printBufferGeneration = getBufferGeneration();
   if (m_mode == ViewWindowMode::Edit) {
     if (!m_editor) {
-      resetPrinter();
+      m_printer.reset();
       return;
     }
     const QPointer<MarkdownViewWindow2> guard(this);
@@ -1247,7 +1227,7 @@ void MarkdownViewWindow2::printDocument(const QSharedPointer<QPrinter> &p_printe
     }
     if (generation != getBufferGeneration()) {
       if (m_printer == p_printer) {
-        resetPrinter();
+        m_printer.reset();
       }
       return;
     }
@@ -1256,7 +1236,7 @@ void MarkdownViewWindow2::printDocument(const QSharedPointer<QPrinter> &p_printe
     return;
   }
   if (!m_viewer && !setupViewer()) {
-    resetPrinter();
+    m_printer.reset();
     return;
   }
   m_printPending = true;
@@ -1269,6 +1249,7 @@ void MarkdownViewWindow2::printDocument(const QSharedPointer<QPrinter> &p_printe
     requestEditorNativeRender();
   } else {
     requestNativeRender(getLatestContent());
+
   }
 }
 
@@ -1294,12 +1275,11 @@ bool MarkdownViewWindow2::aboutToClose(bool p_force) {
   m_pendingSourcePosition = {};
   invalidateOutlineSourceHistory();
   emit outlineSourceChanged();
-  stopInactiveReaderTimer();
+  m_inactiveReaderTimer->stop();
   m_inactiveReaderFileOpenSettings.reset();
   m_restoreReaderStatePending = false;
   invalidateNativeRender(true);
   m_nativeRender->revoke();
-  clearHtmlToMarkdownPending();
   m_webJobs->revoke();
   m_webJobHost->releaseProtectedSession();
   if (getBuffer().isEncrypted()) {
@@ -1417,29 +1397,11 @@ void MarkdownViewWindow2::setupTextEditor() {
             }
           });
 
-  connect(m_editor, &MarkdownEditor::htmlToMarkdownRequested, this,
-          [this](quint64 p_id, TimeStamp p_timeStamp, const QString &p_html) {
-            if (m_mode != ViewWindowMode::Edit || m_rebindingBuffer || !m_sourceAvailable ||
-                m_readerLifecycleClosing || m_nativeLocking) {
-              return;
-            }
-            setHtmlToMarkdownPending(true, p_timeStamp);
-            m_webJobs->htmlToMarkdown(p_id, p_timeStamp, p_html);
-          });
-  connect(m_webJobs, &MarkdownWebJobController::htmlToMarkdownReady, this,
-          [this](quint64 p_id, TimeStamp p_timeStamp, const QString &p_text) {
-            if (!m_htmlToMarkdownPending || m_htmlToMarkdownTimeStamp != p_timeStamp) {
-              return;
-            }
-            const QPointer<MarkdownViewWindow2> guard(this);
-            if (m_editor && m_mode == ViewWindowMode::Edit && !m_rebindingBuffer &&
-                m_sourceAvailable && !m_readerLifecycleClosing && !m_nativeLocking) {
-              m_editor->handleHtmlToMarkdownData(p_id, p_timeStamp, p_text);
-            }
-            if (guard && m_htmlToMarkdownPending && m_htmlToMarkdownTimeStamp == p_timeStamp) {
-              clearHtmlToMarkdownPending();
-            }
-          });
+  connect(m_editor, &MarkdownEditor::htmlToMarkdownRequested, m_webJobs,
+          &MarkdownWebJobController::htmlToMarkdown);
+  connect(m_webJobs, &MarkdownWebJobController::htmlToMarkdownReady, m_editor,
+          &MarkdownEditor::handleHtmlToMarkdownData);
+  // Switch to read mode when editor requests it.
   // Save first to avoid losing unsaved changes (legacy: read(true) calls save).
   connect(m_editor, &MarkdownEditor::readRequested, this, [this]() {
     const QPointer<MarkdownViewWindow2> guard(this);
@@ -1460,16 +1422,9 @@ void MarkdownViewWindow2::setupTextEditor() {
     const auto generation = getBufferGeneration();
     const auto document = m_editor->getHighlighter()->currentDocument();
     const auto source = p_text.toUtf8();
-    ++m_pendingHeadingLinks;
     m_nativeRender->fetchHeadingAnchor(
         source, p_line, nativeRenderOptions(), document,
         [self, generation, p_cb](const MarkdownRenderController::HeadingAnchorResult &p_result) {
-          const auto finish = qScopeGuard([self]() {
-            if (self) {
-              --self->m_pendingHeadingLinks;
-              self->scheduleReaderTrim();
-            }
-          });
           if (!self || generation != self->getBufferGeneration() || self->m_rebindingBuffer ||
               !self->m_sourceAvailable || !p_result.found || !p_result.error.isEmpty() ||
               p_result.cancelled) {
@@ -1570,15 +1525,13 @@ bool MarkdownViewWindow2::setupViewer() {
   if (m_protectedView) {
     auto *profiles = getServices().get<WebEngineProfileService>();
     auto *profile = m_protectedView->page.profile;
-    #ifdef VTEXTEDIT_ENABLE_TYPST
+#ifdef VTEXTEDIT_ENABLE_TYPST
     adapterObj->setProtectedTypstAuthorization(m_protectedView->page.isAuthorized);
     adapterObj->setProtectedSyntaxContext(getBuffer(), m_protectedView->page.isAuthorized);
-    #ifdef VTEXTEDIT_ENABLE_TYPST
-  connect(profiles, &WebEngineProfileService::protectedProfileRevoked, adapterObj,
+    connect(profiles, &WebEngineProfileService::protectedProfileRevoked, adapterObj,
             [adapterObj, profile](QWebEngineProfile *p_profile) {
               if (p_profile == profile) {
                 adapterObj->revokeProtectedTypst();
-#endif // VTEXTEDIT_ENABLE_TYPST
                 adapterObj->revokeProtectedSyntax();
               }
             });
@@ -1589,19 +1542,20 @@ bool MarkdownViewWindow2::setupViewer() {
             &MarkdownViewerAdapter::revokeProtectedSyntax);
     connect(profiles, &QObject::destroyed, adapterObj,
             &MarkdownViewerAdapter::revokeProtectedSyntax);
+#endif // VTEXTEDIT_ENABLE_TYPST
   }
   m_viewer->setController(m_windowController);
   updateSectionNumberOptions();
 
-  // Adding a visible pane would briefly halve the editor width and reflow the entire note.
-  m_viewer->hide();
   m_splitter->addWidget(m_viewer);
-  perf.checkpoint("viewer_mounted");
+  // Start hidden. The viewer will be shown explicitly when entering
+  // Read mode or EditPreview mode. This avoids a visible blank pane
+  // in the QSplitter while WebEngine loads the HTML template.
+  m_viewer->hide();
 
   m_viewerPageInitialized = claimedFromPool;
   m_viewerBufferRevision = -1;
   m_webJobs->setPreferredSession(m_viewer->jobSession());
-  perf.checkpoint("viewer_session_bound");
 
   if (m_protectedView) {
     auto *webPage = qobject_cast<WebPage *>(m_viewer->page());
@@ -1609,12 +1563,16 @@ bool MarkdownViewWindow2::setupViewer() {
     webPage->setSensitiveContent(true);
   }
   // Keep a live printer until WebEngine finishes, even if its document was replaced.
+  // QWebEngineView::printFinished only exists in Qt 6; Qt 5 reports completion
+  // through the page()->print callback bound at the print call site.
   const QPointer<MarkdownViewWindow2> guard(this);
+#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
   connect(m_viewer, &MarkdownViewer::printFinished, m_viewer, [guard](bool p_ok) {
     if (guard) {
       guard->onPrintFinished(p_ok);
     }
   });
+#endif
   connectViewerSignals();
   if (claimedFromPool) {
     // Bind this buffer's base URL, syntax theme, and section-number options immediately
@@ -1638,10 +1596,6 @@ bool MarkdownViewWindow2::setupViewer() {
         }
       });
     }
-  }
-  // An already hidden Edit Only tab can acquire a reader via a live mode/config change.
-  if (m_inactiveReaderTimeoutMinutes >= 0 && !isVisible()) {
-    updateInactiveReaderTimer();
   }
   return true;
 }
@@ -1752,35 +1706,50 @@ void MarkdownViewWindow2::connectViewerSignals() {
     }
     showMessage(tr("Preview renderer stopped"));
     if (m_printPending) {
-      resetPrinter();
+      m_printPending = false;
+      m_printer.reset();
       showMessage(tr("Unable to prepare note for printing"));
     }
   });
-  #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    connect(m_viewer->page(), &QWebEnginePage::loadingChanged, this,
-          [this, current](const QWebEngineLoadingInfo &p_info) {
+  auto handleViewerLoadFailure = [this]() {
+    m_viewerReady = false;
+    m_viewerPageInitialized = false;
+    cancelEditorImageView(true);
+    if (m_mode == ViewWindowMode::Edit) {
+      setEditViewMode(MarkdownEditorConfig::EditViewMode::EditOnly);
+    }
+    showMessage(tr("Unable to load preview"));
+    if (m_printPending) {
+      m_printPending = false;
+      m_printer.reset();
+      showMessage(tr("Unable to prepare note for printing"));
+    }
+    if (m_presentationRequested) {
+      qWarning() << "Markdown presentation failed: viewer page did not load";
+      setPresentationMode(false);
+      showMessage(tr("Unable to start presentation"));
+    }
+  };
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+  connect(m_viewer->page(), &QWebEnginePage::loadingChanged, this,
+          [this, current, handleViewerLoadFailure](const QWebEngineLoadingInfo &p_info) {
             // Replacing a still-loading document stops the outgoing navigation.
             // Its late stop is not a failure of the incoming page.
             if (!current() || p_info.status() != QWebEngineLoadingInfo::LoadFailedStatus) {
               return;
             }
-            m_viewerReady = false;
-            m_viewerPageInitialized = false;
-            cancelEditorImageView(true);
-            if (m_mode == ViewWindowMode::Edit) {
-              setEditViewMode(MarkdownEditorConfig::EditViewMode::EditOnly);
-            }
-            showMessage(tr("Unable to load preview"));
-            if (m_printPending) {
-              resetPrinter();
-              showMessage(tr("Unable to prepare note for printing"));
-            }
-            if (m_presentationRequested) {
-              qWarning() << "Markdown presentation failed: viewer page did not load";
-              setPresentationMode(false);
-              showMessage(tr("Unable to start presentation"));
-            }
+            handleViewerLoadFailure();
           });
+#else
+  // Qt 5 WebEngine has no loadingChanged(); loadFinished(false) is its failure signal.
+  connect(m_viewer->page(), &QWebEnginePage::loadFinished, this,
+          [this, current, handleViewerLoadFailure](bool p_ok) {
+            if (!current() || p_ok) {
+              return;
+            }
+            handleViewerLoadFailure();
+          });
+#endif
 
   // Viewer ready signal.
   connect(adapterObj, &MarkdownViewerAdapter::ready, this,
@@ -1799,18 +1768,16 @@ void MarkdownViewWindow2::connectViewerSignals() {
             if (!current()) {
               return;
             }
-            if (m_printPending) {
-              resetPrinter();
-            }
+            m_printPending = false;
+            m_printer.reset();
             setPresentationMode(false);
             qWarning() << "Markdown highlighting failed:" << p_error;
             showMessage(tr("Unable to render Markdown"));
           });
   connect(adapterObj, &MarkdownViewerAdapter::workCancelled, this, [this, current]() {
     if (current()) {
-      if (m_printPending) {
-        resetPrinter();
-      }
+      m_printPending = false;
+      m_printer.reset();
       setPresentationMode(false);
     }
   });
@@ -1837,9 +1804,15 @@ void MarkdownViewWindow2::connectViewerSignals() {
               m_printPending = false;
               if (m_printer && m_printBufferGeneration == getBufferGeneration() && isEnabled() &&
                   isVisible()) {
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+                m_printer->setOutputFormat(QPrinter::PdfFormat);
+                m_viewer->page()->print(m_printer.data(), std::bind(&MarkdownViewWindow2::onPrintFinished,
+                                                                    this, std::placeholders::_1));
+#else
                 m_viewer->print(m_printer.get());
+#endif
               } else {
-                resetPrinter();
+                m_printer.reset();
               }
             }
             if (m_restoreReaderStatePending || m_inactiveReaderFileOpenSettings) {
@@ -1856,8 +1829,8 @@ void MarkdownViewWindow2::connectViewerSignals() {
               if (settings) {
                 applyFileOpenSettings(*settings);
               }
-              if (restoreInactive && !explicitPosition && m_pendingPersistentLine < 0 &&
-                  m_pendingAnchor.isEmpty() && m_inactiveReaderState.m_topLineNumber >= 0) {
+              if (restoreInactive && !explicitPosition && m_pendingAnchor.isEmpty() &&
+                  m_inactiveReaderState.m_topLineNumber >= 0) {
                 adapter()->scrollToPosition(MarkdownViewerAdapter::Position(
                     m_inactiveReaderState.m_topLineNumber, QString()));
               }
@@ -1879,11 +1852,19 @@ void MarkdownViewWindow2::connectViewerSignals() {
 
   // Task list checkbox toggle from the preview.
   connect(adapterObj, &MarkdownViewerAdapter::taskListItemToggleRequested, this,
+
           [this, current](const QString &p_token, int p_line, bool p_checked) {
             if (current() && m_viewerReady && m_sourceAvailable && !m_rebindingBuffer) {
               onTaskListItemToggleRequested(p_token, p_line, p_checked);
             }
           });
+
+  // Print finished cleanup. QWebEngineView::printFinished only exists in Qt 6;
+  // the Qt 5 print path invokes onPrintFinished via the page()->print callback.
+#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
+  connect(m_viewer, &MarkdownViewer::printFinished, this, &MarkdownViewWindow2::onPrintFinished);
+#endif
+
 
   // Outline pipeline: viewer headings -> OutlineProvider.
   connect(adapterObj, &MarkdownViewerAdapter::headingsChanged, this, [this, current]() {
@@ -1891,7 +1872,9 @@ void MarkdownViewWindow2::connectViewerSignals() {
       return;
     }
     if (isReadMode()) {
-      publishReaderOutline();
+      auto outline = headingsToOutline(adapter()->getHeadings());
+      outline->m_hasSectionNumber = adapter()->getHeadingsHaveSectionNumber();
+      m_outlineProvider->setOutline(outline);
     }
   });
   connect(adapterObj, &MarkdownViewerAdapter::currentHeadingChanged, this, [this, current]() {
@@ -1945,33 +1928,7 @@ void MarkdownViewWindow2::updateJobRenderContext() {
   }
 }
 
-bool MarkdownViewWindow2::canSuspendReader() const {
-  return !isVisible() && isEnabled() && !m_readerLifecycleClosing && !m_readerResourcesSuspended &&
-         !m_rebindingBuffer && m_sourceAvailable && getBuffer().isValid();
-}
-
-bool MarkdownViewWindow2::canEvictForCapacity() const {
-  // Automatic renders can be cancelled, including those started by a settings refresh.
-  return m_inactiveReaderTimer->isActive() && !m_printPending && !m_printer && !m_switchingMode &&
-         !m_htmlToMarkdownPending && m_pendingHeadingLinks == 0;
-}
-
-void MarkdownViewWindow2::scheduleReaderTrim() {
-  if (m_inactiveReaderTimer->isActive()) {
-    if (auto *pool = getServices().get<MarkdownViewerPool>()) {
-      pool->scheduleTrim();
-    }
-  }
-}
-
-void MarkdownViewWindow2::stopInactiveReaderTimer() {
-  m_inactiveReaderTimer->stop();
-  if (auto *pool = getServices().get<MarkdownViewerPool>()) {
-    pool->forgetHiddenReader(this);
-  }
-}
-
-void MarkdownViewWindow2::updateInactiveReaderTimer(bool p_restart, bool p_recent) {
+void MarkdownViewWindow2::updateInactiveReaderTimer(bool p_restart) {
   const auto timeout = getServices()
                            .get<ConfigMgr2>()
                            ->getEditorConfig()
@@ -1979,16 +1936,8 @@ void MarkdownViewWindow2::updateInactiveReaderTimer(bool p_restart, bool p_recen
                            .getInactiveReaderTimeoutMinutes();
   p_restart |= timeout != m_inactiveReaderTimeoutMinutes;
   m_inactiveReaderTimeoutMinutes = timeout;
-  if (!canSuspendReader()) {
-    stopInactiveReaderTimer();
-    return;
-  }
-  if (m_viewer && !m_protectedView) {
-    if (auto *pool = getServices().get<MarkdownViewerPool>()) {
-      pool->trackHiddenReader(this, p_recent);
-    }
-  }
-  if (timeout <= 0) {
+  if (isVisible() || !isEnabled() || m_readerLifecycleClosing || m_readerResourcesSuspended ||
+      m_rebindingBuffer || !m_sourceAvailable || !getBuffer().isValid() || timeout <= 0) {
     m_inactiveReaderTimer->stop();
     return;
   }
@@ -1998,7 +1947,9 @@ void MarkdownViewWindow2::updateInactiveReaderTimer(bool p_restart, bool p_recen
 }
 
 void MarkdownViewWindow2::unloadInactiveReader() {
-  if (!canSuspendReader() || m_inactiveReaderTimeoutMinutes <= 0) {
+  if (isVisible() || !isEnabled() || m_readerLifecycleClosing || m_readerResourcesSuspended ||
+      m_rebindingBuffer || !m_sourceAvailable || !getBuffer().isValid() ||
+      m_inactiveReaderTimeoutMinutes <= 0) {
     return;
   }
   if (m_printPending || m_printer || m_switchingMode) {
@@ -2006,16 +1957,9 @@ void MarkdownViewWindow2::unloadInactiveReader() {
     return;
   }
 
-  // A second eviction can interrupt reconstruction. Keep the last validated line until a
-  // current document replaces it; capture rechecks the revision and pending navigation.
-  if (!m_restoreReaderStatePending) {
-    m_inactiveReaderState.m_persistentReadRevision =
-        !m_protectedView && canCaptureReadPosition() ? getBuffer().getRevision() : -1;
-  }
-
   // Block reentrant refresh before retiring any endpoint or native preview cache.
   m_readerResourcesSuspended = true;
-  stopInactiveReaderTimer();
+  m_inactiveReaderTimer->stop();
   if (m_syncPreviewTimer) {
     m_syncPreviewTimer->stop();
   }
@@ -2090,27 +2034,11 @@ bool MarkdownViewWindow2::resumeInactiveReader() {
   return true;
 }
 
-void MarkdownViewWindow2::setHtmlToMarkdownPending(bool p_pending, TimeStamp p_timeStamp) {
-  m_htmlToMarkdownPending = p_pending;
-  m_htmlToMarkdownTimeStamp = p_pending ? p_timeStamp : 0;
-  if (statusBar() && m_htmlToMarkdownStatusColumn >= 0) {
-    statusBar()->setColumnVisible(m_htmlToMarkdownStatusColumn, p_pending);
-    statusBar()->setPersistentIndicatorActive(p_pending);
-  }
-}
-
-void MarkdownViewWindow2::clearHtmlToMarkdownPending() {
-  if (m_htmlToMarkdownPending) {
-    scheduleReaderTrim();
-  }
-  setHtmlToMarkdownPending(false, 0);
-}
-
 void MarkdownViewWindow2::invalidateWebJobs(bool p_suspend) {
-  clearHtmlToMarkdownPending();
   invalidateNativeRender(p_suspend);
   if (m_printPending) {
-    resetPrinter();
+    m_printPending = false;
+    m_printer.reset();
   }
   m_webJobs->setPreferredSession(nullptr);
   if (p_suspend) {
@@ -2130,12 +2058,6 @@ void MarkdownViewWindow2::invalidateWebJobs(bool p_suspend) {
 void MarkdownViewWindow2::refreshEditorWebJobs() {
   if (m_editor && m_sourceAvailable && !m_rebindingBuffer && isEnabled() &&
       !m_readerResourcesSuspended) {
-    // A warm reader can become ready synchronously during the switch. Don't replay the
-    // whole document's in-place previews for an editor that is about to be hidden.
-    m_editorWebRefreshPending = isReadMode();
-    if (m_editorWebRefreshPending) {
-      return;
-    }
     updateJobRenderContext();
     m_editor->refreshPreviewHighlight();
   }
@@ -2355,12 +2277,6 @@ OutlineSourceSnapshot MarkdownViewWindow2::outlineSourceSnapshot() const {
   }
   snapshot.m_revision = m_editor->document()->revision();
   return snapshot;
-}
-
-void MarkdownViewWindow2::publishReaderOutline() {
-  auto outline = headingsToOutline(adapter()->getHeadings());
-  outline->m_hasSectionNumber = adapter()->getHeadingsHaveSectionNumber();
-  m_outlineProvider->setOutline(outline);
 }
 
 void MarkdownViewWindow2::publishSourceOutline() {
@@ -3246,11 +3162,6 @@ void MarkdownViewWindow2::setModeInternal(ViewWindowMode p_mode, bool p_syncBuff
     m_viewer->invalidateNavigationTargets();
   }
   m_switchingMode = true;
-  const auto retryTrim = qScopeGuard([guard]() {
-    if (guard) {
-      guard->scheduleReaderTrim();
-    }
-  });
   if (isReadMode()) {
     setDebugVisible(false);
   }
@@ -3349,6 +3260,10 @@ void MarkdownViewWindow2::setModeInternal(ViewWindowMode p_mode, bool p_syncBuff
   // Show/hide widgets and set focus.
   switch (m_mode) {
   case ViewWindowMode::Read:
+    if (m_viewer) {
+      m_viewer->setVisible(m_sourceAvailable && (!m_rebindingBuffer || m_viewerReady));
+      m_viewer->setFocus();
+    }
     if (m_editor) {
       m_editor->hide();
       // Hide splitter handle to avoid visible border in readable-width mode.
@@ -3359,44 +3274,15 @@ void MarkdownViewWindow2::setModeInternal(ViewWindowMode p_mode, bool p_syncBuff
     if (m_legacyImageBar) {
       m_legacyImageBar->hide();
     }
-    clearHtmlToMarkdownPending();
     // Release the editor status row; Read only overlays transient messages.
     showMessage(QString());
     if (statusBar()) {
       statusBar()->hide();
     }
     setStatusBarFixed(false);
-    if (m_viewer) {
-      // QSplitter gives a hidden pane zero width and only lays it out after Show.
-      // Don't make Chromium reflow the previous document at one CSS pixel first.
-      if (m_viewer->isHidden() && m_splitter->isVisible()) {
-        layout()->activate();
-        m_viewer->setGeometry(m_splitter->contentsRect());
-        // As in setVisible(), restore the page before Qt shows its rendering children.
-        if (m_viewerReady && m_sourceAvailable && !m_rebindingBuffer && !m_nativeLocking &&
-            !m_readerResourcesSuspended && !m_readerLifecycleClosing &&
-            !m_viewer->page()->isVisible()) {
-          m_viewer->page()->setVisible(true);
-          if (!guard || generation != getBufferGeneration() || !m_viewer) {
-            return;
-          }
-        }
-      }
-      m_viewer->setVisible(m_sourceAvailable && (!m_rebindingBuffer || m_viewerReady));
-      m_viewer->setFocus();
-    }
     break;
 
   case ViewWindowMode::Edit:
-    // Find now targets the editor. Its next query must not leave the previous reader
-    // matches behind when we reuse the DOM, even if the Find bar stays open.
-    if (m_previousMode == ViewWindowMode::Read && adapter()) {
-      adapter()->findText({}, FindOption::FindNone);
-    }
-    if (m_viewer && desiredEditViewMode == MarkdownEditorConfig::EditOnly) {
-      // Keep the outgoing page at its reading width until hidden, not at a transient split.
-      m_viewer->hide();
-    }
     m_editor->setVisible(m_sourceAvailable);
     m_editor->setFocus();
     if (m_legacyImageBar) {
@@ -3432,32 +3318,17 @@ void MarkdownViewWindow2::setModeInternal(ViewWindowMode p_mode, bool p_syncBuff
     auto bufferRevision = getBuffer().isValid() ? getBuffer().getRevision() : 0;
     switch (m_mode) {
     case ViewWindowMode::Read:
-      if (m_viewer && !m_rebindingBuffer && !m_readerResourcesSuspended) {
-        const bool returning = transition.syncPositionFromPrevMode && !transition.needSetupViewer;
-        if (m_viewerBufferRevision != bufferRevision || (returning && !readerDocumentCurrent())) {
-          const auto state = MarkdownEditorController::prepareBufferState(getBuffer());
-          if (!state.valid) {
-            break;
-          }
-          if (!returning || !reuseReaderForBuffer(state.content, state.revision)) {
-            requestNativeRender(state.content,
-                                transition.syncPositionFromPrevMode ? getEditLineNumber() : -1);
-            m_viewerBufferRevision = state.revision;
-            break;
-          }
+      if (m_viewer && m_viewerBufferRevision != bufferRevision) {
+        auto state = MarkdownEditorController::prepareBufferState(getBuffer());
+        if (state.valid) {
+          int lineNumber = transition.syncPositionFromPrevMode ? getEditLineNumber() : -1;
+          requestNativeRender(state.content, lineNumber);
+          m_viewerBufferRevision = state.revision;
         }
-        if (transition.syncPositionFromPrevMode) {
-          adapter()->scrollToPosition(
-              MarkdownViewerAdapter::Position(getEditLineNumber(), QString()));
-          if (returning) {
-            const auto heading = adapter()->getCurrentHeadingIndex();
-            publishReaderOutline();
-            if (!guard || generation != getBufferGeneration()) {
-              return;
-            }
-            m_outlineProvider->setCurrentHeadingIndex(heading);
-          }
-        }
+      } else if (m_viewer && transition.syncPositionFromPrevMode) {
+        // Already synced content, but still need to sync scroll position.
+        adapter()->scrollToPosition(
+            MarkdownViewerAdapter::Position(getEditLineNumber(), QString()));
       }
       break;
     case ViewWindowMode::Edit:
@@ -3485,10 +3356,6 @@ void MarkdownViewWindow2::setModeInternal(ViewWindowMode p_mode, bool p_syncBuff
   // This must happen after all sync calls to avoid marking the buffer dirty
   // from the initial content load.
   if (m_mode == ViewWindowMode::Edit && m_editor && m_sourceAvailable) {
-    // Replay only after syncing the editor, still under the initial-load propagation guard.
-    if (m_editorWebRefreshPending) {
-      refreshEditorWebJobs();
-    }
     m_propagateEditorToBuffer = true;
 
     // Republish the existing editor snapshot when returning from Read mode;
@@ -3748,24 +3615,6 @@ bool MarkdownViewWindow2::nativeRenderSourceIsCurrent() const {
   return getBuffer().getRevision() == m_renderBufferRevision;
 }
 
-bool MarkdownViewWindow2::reuseReaderForBuffer(const QString &p_content, int p_revision) {
-  // Save and Read can advance the buffer revision without changing the source. Keep the
-  // installed generation (including fold state), never an unfinished or retired render.
-  if (!m_editor || m_protectedView || !m_viewerReady || m_waitingNativeDocument ||
-      m_renderBufferGeneration != getBufferGeneration() || !adapter()->isDocumentReady() ||
-      adapter()->documentGeneration() != m_nativeRenderToken ||
-      !m_nativeRender->isCurrent(m_nativeRenderToken)) {
-    return false;
-  }
-  // The parser uses LF, whereas getText() restores the editor's file line endings.
-  if (m_renderUsesEditor ? !nativeRenderSourceIsCurrent() || p_content != m_editor->getText()
-                         : !adapter()->matchesRenderedSource(p_content)) {
-    return false;
-  }
-  m_renderBufferRevision = m_viewerBufferRevision = p_revision;
-  return true;
-}
-
 void MarkdownViewWindow2::requestNativeRender(const QString &p_text, int p_lineNumber) {
   if (!m_viewer || m_rebindingBuffer || !m_sourceAvailable || m_readerResourcesSuspended ||
       m_readerLifecycleClosing || m_nativeLocking) {
@@ -3830,7 +3679,6 @@ void MarkdownViewWindow2::onNativeProtectedLockingChanged(bool p_locking) {
   }
   m_nativeLocking = p_locking;
   if (p_locking) {
-    clearHtmlToMarkdownPending();
     invalidateOutlineSourceHistory();
     m_pendingSourcePosition = {};
   }
@@ -4495,9 +4343,7 @@ void MarkdownViewWindow2::setEditViewMode(MarkdownEditorConfig::EditViewMode p_m
     }
     disconnect(m_editor, &MarkdownEditor::topLineChanged, this,
                &MarkdownViewWindow2::syncEditorPositionToPreview);
-    if (m_protectedView || !readerDocumentCurrent()) {
-      invalidateNativeRender();
-    }
+    invalidateNativeRender();
     updateNativeDocumentRetention();
     break;
 
@@ -4597,7 +4443,15 @@ void MarkdownViewWindow2::handleReplaceAll(const QString &p_text, FindOptions p_
   }
 }
 
-void MarkdownViewWindow2::handleFindAndReplaceWidgetClosed() { clearHighlights(); }
+void MarkdownViewWindow2::handleFindAndReplaceWidgetClosed() {
+  if (isReadMode()) {
+    if (auto *a = adapter()) {
+      a->findText(QStringList(), FindOption::FindNone);
+    }
+  } else {
+    TextViewWindowHelper::clearSearchHighlights(this);
+  }
+}
 
 void MarkdownViewWindow2::handleFindAndReplaceWidgetOpened() {
   // Disable replace in Read mode.
@@ -4701,12 +4555,11 @@ void MarkdownViewWindow2::applySnippet() {
 }
 
 void MarkdownViewWindow2::clearHighlights() {
-  // A retained page can return without replacing its DOM. Clear both surfaces, but
-  // never resume an evicted reader just to clear a search.
-  if (auto *a = adapter()) {
-    a->findText({}, FindOption::FindNone);
-  }
-  if (m_editor) {
+  if (isReadMode()) {
+    if (auto *a = adapter()) {
+      a->findText(QStringList(), FindOption::FindNone);
+    }
+  } else {
     TextViewWindowHelper::clearSearchHighlights(this);
   }
 }
@@ -4924,16 +4777,12 @@ void MarkdownViewWindow2::handleTypeAction(int p_action) {
 bool MarkdownViewWindow2::eventFilter(QObject *p_obj, QEvent *p_event) {
   if (p_obj == this) {
     switch (p_event->type()) {
-    case QEvent::Show: {
-      // ViewSplit2 briefly shows newly mounted background tabs even when not selected.
-      const auto *stack = qobject_cast<QStackedWidget *>(parentWidget());
-      m_shownAsCurrent = !stack || stack->currentWidget() == this;
-      stopInactiveReaderTimer();
+    case QEvent::Show:
+      m_inactiveReaderTimer->stop();
       resumeInactiveReader();
       break;
-    }
     case QEvent::Hide:
-      updateInactiveReaderTimer(true, m_shownAsCurrent);
+      updateInactiveReaderTimer(true);
       break;
     case QEvent::EnabledChange:
       if (isEnabled() && isVisible()) {
@@ -4942,7 +4791,7 @@ bool MarkdownViewWindow2::eventFilter(QObject *p_obj, QEvent *p_event) {
       updateInactiveReaderTimer();
       break;
     case QEvent::Close:
-      stopInactiveReaderTimer();
+      m_inactiveReaderTimer->stop();
       break;
     default:
       break;
@@ -4956,7 +4805,8 @@ bool MarkdownViewWindow2::eventFilter(QObject *p_obj, QEvent *p_event) {
                         (p_event->type() == QEvent::EnabledChange && !isEnabled()))) {
     cancelEditorImageView();
     if (m_printPending) {
-      resetPrinter();
+      m_printPending = false;
+      m_printer.reset();
     }
   }
   if (m_editorImageRequest &&
@@ -5013,16 +4863,10 @@ bool MarkdownViewWindow2::eventFilter(QObject *p_obj, QEvent *p_event) {
   return ViewWindow2::eventFilter(p_obj, p_event);
 }
 
-void MarkdownViewWindow2::resetPrinter() {
-  m_printPending = false;
-  m_printer.reset();
-  scheduleReaderTrim();
-}
-
 void MarkdownViewWindow2::onPrintFinished(bool p_succeeded) {
   const bool current =
       m_printer && m_printBufferGeneration == getBufferGeneration() && !m_rebindingBuffer;
-  resetPrinter();
+  m_printer.reset();
   if (current) {
     showMessage(p_succeeded ? tr("Printing completed") : tr("Failed to print"));
   }
@@ -5270,7 +5114,6 @@ void MarkdownViewWindow2::onTaskListItemToggleRequested(const QString &p_generat
   };
 
   if (p_lineNumber < 0 || !m_sourceAvailable || m_rebindingBuffer ||
-      (!isReadMode() && m_editViewMode == MarkdownEditorConfig::EditOnly) ||
       p_generation != m_nativeRenderToken || !m_nativeRender->isCurrent(p_generation) ||
       !nativeRenderSourceIsCurrent()) {
     reject(QString());
@@ -5357,9 +5200,6 @@ void MarkdownViewWindow2::onTaskListItemToggleRequested(const QString &p_generat
       reject(QString());
       return;
     }
-    // A later edit can restore the exact pre-toggle bytes. They no longer describe
-    // the installed checkbox and must not qualify that page for reuse.
-    adapter()->updateTaskSource(updated);
     onEditorContentsChanged();
     m_comments->syncSource(updated, true);
   }
@@ -5370,9 +5210,7 @@ void MarkdownViewWindow2::onTaskListItemToggleRequested(const QString &p_generat
   // mode change forces a reload (destroying undo history).
   const int rev = buffer.getRevision();
   m_renderBufferRevision = rev;
-  if (m_editor) {
-    // The installed checkbox now reflects the editor, not the pre-toggle source bytes.
-    m_renderUsesEditor = true;
+  if (m_renderUsesEditor && m_editor) {
     m_renderEditorGeneration = m_editor->getHighlighter()->documentGeneration();
   }
   m_viewerBufferRevision = rev;
@@ -5440,6 +5278,10 @@ bool MarkdownViewWindow2::readerDocumentCurrent() const {
       !adapter()->isDocumentReady() || m_waitingNativeDocument) {
     return false;
   }
+  // EditOnly retires native work but a return to Read can reuse unchanged, installed HTML.
+  if (m_nativeRenderToken.isEmpty()) {
+    return m_viewerBufferRevision == getBuffer().getRevision();
+  }
   return adapter()->documentGeneration() == m_nativeRenderToken &&
          m_nativeRender->isCurrent(m_nativeRenderToken) && nativeRenderSourceIsCurrent();
 }
@@ -5452,24 +5294,13 @@ QJsonObject MarkdownViewWindow2::capturePersistentViewStates() const {
   if (m_mode == ViewWindowMode::Edit && m_editor && !m_resetTextEditorForNewBuffer) {
     return {{QStringLiteral("markdown.edit"), encodePosition(capturePositionState())}};
   }
-  if (!canCaptureReadPosition()) {
+  if (!isReadMode() || m_pendingPersistentLine >= 0 || m_restoreReaderStatePending ||
+      m_inactiveReaderFileOpenSettings || pendingSourcePositionIsCurrent() ||
+      !m_pendingAnchor.isEmpty() || m_presentationRequested || !readerDocumentCurrent() ||
+      m_viewer->isHidden() || adapter()->getTopLineNumber() < 0) {
     return {};
   }
   return {{QStringLiteral("markdown.read"), encodePosition(capturePositionState())}};
-}
-
-bool MarkdownViewWindow2::canCaptureReadPosition() const {
-  if (!isReadMode() || m_pendingPersistentLine >= 0 || m_inactiveReaderFileOpenSettings ||
-      pendingSourcePositionIsCurrent() || !m_pendingAnchor.isEmpty() || m_presentationRequested) {
-    return false;
-  }
-  if (m_readerResourcesSuspended) {
-    return m_inactiveReaderState.m_persistentReadRevision >= 0 &&
-           m_inactiveReaderState.m_persistentReadRevision == getBuffer().getRevision() &&
-           m_inactiveReaderState.m_topLineNumber >= 0;
-  }
-  return !m_restoreReaderStatePending && readerDocumentCurrent() && !m_viewer->isHidden() &&
-         adapter()->getTopLineNumber() >= 0;
 }
 
 void MarkdownViewWindow2::restorePersistentViewStates(const QJsonObject &p_states) {
@@ -5485,13 +5316,12 @@ void MarkdownViewWindow2::restorePersistentViewStates(const QJsonObject &p_state
       return;
     }
     applyEditorPositionState(m_editor->getTextEdit(), state);
-    if (m_editViewMode != MarkdownEditorConfig::EditViewMode::EditPreview) {
+    if (m_editViewMode != MarkdownEditorConfig::EditViewMode::EditPreview || !m_viewer) {
       return;
     }
     // A live preview follows the restored source, never a previous Read-mode snapshot.
     m_pendingPersistentLine = m_editor->getTopLine();
-  } else if (isReadMode()) {
-    // ViewArea2 restores on the first Show, before our own filter recreates an evicted reader.
+  } else if (isReadMode() && m_viewer) {
     m_pendingPersistentLine = p_states.value(QStringLiteral("markdown.read"))
                                   .toObject()
                                   .value(QStringLiteral("topLine"))

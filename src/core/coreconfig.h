@@ -5,7 +5,6 @@
 
 #include <QString>
 #include <QStringList>
-#include <QVector>
 #include <QtGlobal>
 
 #include "global.h"
@@ -91,27 +90,6 @@ public:
 
   const QString &getTheme() const;
   void setTheme(const QString &p_name);
-  struct RemoteTheme {
-    // Forge identifier: "gitee" or "github".
-    QString m_source;
-
-    // Repository slug: "user/repo".
-    QString m_repo;
-
-    // Theme folder names installed from this repository.
-    QStringList m_themes;
-
-    bool operator==(const RemoteTheme &p_other) const {
-      return m_source == p_other.m_source && m_repo == p_other.m_repo &&
-             m_themes == p_other.m_themes;
-    }
-
-    bool operator!=(const RemoteTheme &p_other) const { return !(*this == p_other); }
-  };
-
-  const QVector<RemoteTheme> &getRemoteThemes() const;
-  void setRemoteThemes(const QVector<RemoteTheme> &p_themes);
-  void upsertRemoteTheme(const RemoteTheme &p_theme);
 
   // Display-only branding. Keep ConfigMgr2::c_appName for stable application identity.
   const QString &getAppName() const;
@@ -205,9 +183,6 @@ private:
   void loadUnitedEntry(const QJsonObject &p_jobj);
 
   QJsonObject saveUnitedEntry() const;
-  void loadRemoteThemes(const QJsonObject &p_jobj);
-
-  QJsonArray saveRemoteThemes() const;
 
   static const QJsonArray &defaultUnitedEntryAliases();
 
@@ -219,8 +194,7 @@ private:
   void initDefaults();
 
   // Theme name.
-  QString m_theme{"aurora-light"};
-  QVector<RemoteTheme> m_remoteThemes;
+  QString m_theme{"pure"};
 
   QString m_appName{QStringLiteral("VNote")};
 

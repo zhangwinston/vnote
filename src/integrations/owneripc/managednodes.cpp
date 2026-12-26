@@ -95,7 +95,7 @@ Entry inspect(const fs::path &path) {
   return fs::is_regular_file(status) && fs::hard_link_count(path, ec) == 1 && !ec ? Entry::File
                                                                                   : Entry::Unsafe;
 }
-Entry inspect(const QString &path) { return inspect(QFileInfo(path).filePath()); }
+Entry inspect(const QString &path) { return inspect(QFileInfo(path).filesystemFilePath()); }
 
 bool ordinary(const QString &name) {
   return !name.isEmpty() && !name.startsWith('.') && !name.endsWith('.') && !name.endsWith(' ') &&
@@ -130,7 +130,7 @@ QJsonObject readIndex(const QString &path) {
 // The parallel bundled tree may also contain protected records missing from the disk.
 ApiResult checkTree(const QString &root, bool metadata = false) {
   std::error_code ec;
-  const auto path = QFileInfo(root).filePath();
+  const auto path = QFileInfo(root).filesystemFilePath();
   if (inspect(path) != Entry::Directory)
     return unsafe();
   for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {

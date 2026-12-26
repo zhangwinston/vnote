@@ -296,8 +296,7 @@ QToolBarExtension#qt_toolbar_ext_button:pressed {
 
 /* QToolButton */
 QToolButton {
-    border: 1px solid transparent;
-    border-left: 2px solid transparent;
+    border: none;
     border-radius: 4px;
     color: @widgets#qtoolbutton#fg;
     background-color: @widgets#qtoolbutton#bg;
@@ -311,6 +310,7 @@ QToolButton:checked {
 }
 
 QToolButton:hover {
+    border: none;
     color: @widgets#qtoolbutton#hover#fg;
     background-color: @widgets#qtoolbutton#hover#bg;
 }
@@ -351,8 +351,7 @@ QToolButton[popupMode="1"] {
 }
 
 QToolButton[ActionToolButton="true"] {
-    border: 1px solid transparent;
-    border-left: 2px solid transparent;
+    border: none;
 }
 
 QToolButton[ActionToolButton="true"]::menu-indicator {
@@ -410,8 +409,7 @@ QWidget[StatusBarCol="5"] { background-color: @widgets#statusbarcolumn#mode#bg; 
 QPushButton[DangerButton="true"]:hover, QToolButton[DangerButton="true"]:hover {
     color: @widgets#qwidget#danger#fg;
     background-color: @widgets#qwidget#danger#bg;
-    border: 1px solid transparent;
-    border-left: 2px solid transparent;
+    border: none;
     border-radius: 4px;
 }
 
@@ -420,7 +418,6 @@ QPushButton {
     color: @widgets#qpushbutton#fg;
     background-color: @widgets#qpushbutton#bg;
     border: 1px solid @widgets#qpushbutton#border;
-    border-left: 2px solid @widgets#qpushbutton#border;
     border-radius: 4px;
     padding: 6px 12px;
     min-width: 64px;
@@ -428,14 +425,12 @@ QPushButton {
 
 QPushButton:default {
     border: 1px solid @widgets#qpushbutton#default#border;
-    border-left: 2px solid @widgets#qpushbutton#default#border;
 }
 
 QPushButton:focus {
     color: @widgets#qpushbutton#focus#fg;
     background-color: @widgets#qpushbutton#focus#bg;
     border: 1px solid @widgets#qpushbutton#default#border;
-    border-left: 2px solid @widgets#qpushbutton#default#border;
 }
 
 QPushButton:checked {
@@ -444,8 +439,7 @@ QPushButton:checked {
 }
 
 QPushButton:flat {
-    border: 1px solid transparent;
-    border-left: 2px solid transparent;
+    border: none;
 }
 
 QPushButton:hover {
@@ -763,7 +757,6 @@ QTreeView {
 }
 
 QTreeView::item {
-    border-left: 2px solid transparent;
     padding: 4px 4px;
 }
 
@@ -837,7 +830,6 @@ QListView {
 }
 
 QListView::item {
-    border-left: 2px solid transparent;
     padding: 4px 8px;
 }
 
@@ -862,7 +854,6 @@ QListView::item:selected:!active {
 }
 
 QListView::item:disabled {
-    color: @base#disabled#fg;
     background-color: transparent;
 }
 
@@ -1008,13 +999,11 @@ QCheckBox::indicator:checked:disabled {
 }
 
 QCheckBox::indicator {
-    border: 1px solid transparent;
     width: 20px;
     height: 20px;
 }
 
 QCheckBox::indicator:focus {
-    border-color: @widgets#qlineedit#focus#border;
     background-color: @widgets#qcheckbox#indicator#focus#bg;
 }
 
@@ -1052,13 +1041,11 @@ QRadioButton::indicator:checked:disabled {
 }
 
 QRadioButton::indicator {
-    border: 1px solid transparent;
     width: 20px;
     height: 20px;
 }
 
 QRadioButton::indicator:focus {
-    border-color: @widgets#qlineedit#focus#border;
     background-color: @widgets#qradiobutton#indicator#focus#bg;
 }
 
@@ -1407,40 +1394,4 @@ vnotex--InlineBanner QLabel {
    unconditionally and define no :disabled variant. */
 *[MutedText="true"] {
     color: @base#muted#fg;
-}
-
-/* Reserve separate keyboard-focus and persistent checked/selected cues. */
-QToolButton:focus:enabled,
-QToolButton[ActionToolButton="true"]:focus:enabled,
-QToolButton[DangerButton="true"]:focus:enabled,
-QToolButton[DangerButton="true"]:hover:focus:enabled,
-QPushButton:flat:focus:enabled,
-QPushButton[DangerButton="true"]:hover:focus:enabled {
-    border: 1px solid @widgets#qpushbutton#default#border;
-    border-left: 2px solid @widgets#qpushbutton#default#border;
-}
-
-QToolButton:checked:enabled,
-QToolButton:checked:hover:enabled,
-QToolButton:checked:pressed:enabled,
-QToolButton:checked:focus:enabled,
-QToolButton[DangerButton="true"]:checked:hover:focus:enabled,
-QPushButton:checked:enabled,
-QPushButton:checked:hover:enabled,
-QPushButton:checked:pressed:enabled,
-QPushButton:checked:focus:enabled,
-QPushButton[DangerButton="true"]:checked:hover:focus:enabled,
-QTreeView::item:selected:enabled,
-QTreeView::item:selected:active:enabled,
-QTreeView::item:selected:!active:enabled,
-QTreeView::item:selected:hover:enabled,
-QListView::item:selected:enabled,
-QListView::item:selected:active:enabled,
-QListView::item:selected:!active:enabled,
-QListView::item:selected:hover:enabled {
-    border-left: 2px solid @widgets#qtabbar#tab#selected#border;
-}
-
-QToolButton:disabled {
-    color: @base#disabled#fg;
 }

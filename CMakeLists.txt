@@ -26,12 +26,12 @@ set(CMAKE_AUTORCC ON)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-set(QT_DEFAULT_MAJOR_VERSION 6 CACHE STRING "Qt version to use (5 or 6), defaults to 6")
-# Qt6 builds require 6.9+ (WebEngine/Core5Compat API floor kept from master);
-# Qt5 builds stay on 5.15 for the Windows 7 leg.
-if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
-    find_package(Qt6 6.9 REQUIRED COMPONENTS Core)
+if(DEFINED QT_DEFAULT_MAJOR_VERSION AND NOT QT_DEFAULT_MAJOR_VERSION STREQUAL "6")
+    message(FATAL_ERROR "VNote requires Qt 6; other Qt major versions are not supported.")
 endif()
+# Keep dependency subprojects on the same Qt major version.
+set(QT_DEFAULT_MAJOR_VERSION 6)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Core)
 
 # Windows packages install FLAT: the release ZIP's single top-level directory IS
 # the install root, with vnote.exe and every DLL directly beneath it. An extra
@@ -74,33 +74,6 @@ endif()
 option(VNOTE_BUILD_TESTS "Build VNote and bundled editor tests" OFF)
 
 set(QHOTKEY_INSTALL OFF CACHE BOOL "Disable installing QHotKey" FORCE)
-
-# Include GNUInstallDirs at THIS (root) scope so the install-dir variables are
-# defined for every sibling scope below (src/, libs/vtextedit/src/, ...). The
-# submodules each include(GNUInstallDirs) too, but in their OWN scopes: the
-# <dir> variables are plain variables there (DATADIR and friends are set with
-# only an EMPTY cache entry via the module's fallback macro), so they never
-# reach src/CMakeLists.txt's install(DESTINATION ${CMAKE_INSTALL_DATADIR}),
-# which then resolves empty -- observed as a hard "install FILES given no
-# DESTINATION" configure error on EL8's CMake 3.26. Including it here (after
-# the WIN32 CMAKE_INSTALL_BINDIR pin above, so the Windows flat layout keeps
-# winning) makes the layout deterministic on every platform.
-include(GNUInstallDirs)
-
-# Qt5's imported tool targets (Qt5::moc / Qt5::rcc / Qt5::uic) are created by
-# the FIRST find_package(Qt5 COMPONENTS Core) -- in whichever directory that
-# happens to be -- and imported targets are only visible to their creating
-# directory and its children. Non-Qt C++ targets elsewhere (cmark, qmsetup's
-# syscmdline, ...) are still scanned by the global CMAKE_AUTOMOC/AUTORCC/
-# AUTOUIC below, whose generate step then aborts with "Could not find <tool>
-# executable target Qt5::<tool>" because the tool targets never reached that
-# scope (autogen has no PATH fallback). Find Qt5 Core HERE, at the root
-# scope, so the tool targets are visible to every subdirectory. Qt6's tool
-# targets are GLOBAL, hence the Qt5-only guard.
-if(NOT QT_DEFAULT_MAJOR_VERSION GREATER 5)
-    find_package(Qt5 REQUIRED COMPONENTS Core)
-endif()
-
 add_subdirectory(libs)
 
 # -----------------------------------------------------------------------------
@@ -109,32 +82,17 @@ add_subdirectory(libs)
 option(VNOTE_USE_KEYCHAIN "Build with QtKeychain for secure credential storage" ON)
 
 set(VNOTE_KEYCHAIN_AVAILABLE FALSE)
-    if(VNOTE_USE_KEYCHAIN)
-    # Select QtKeychain variant (Qt5 or Qt6) based on QT_DEFAULT_MAJOR_VERSION.
-    if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
-        set(BUILD_WITH_QT6 ON CACHE BOOL "Build QtKeychain with Qt6" FORCE)
-        find_package(Qt6Keychain QUIET)
-    else()
-        set(BUILD_WITH_QT6 OFF CACHE BOOL "Build QtKeychain with Qt5" FORCE)
-        find_package(Qt5Keychain QUIET)
-    endif()
+if(VNOTE_USE_KEYCHAIN)
+    set(BUILD_WITH_QT6 ON CACHE BOOL "Build QtKeychain with Qt6" FORCE)
+    find_package(Qt6Keychain QUIET)
 
-    if(Qt6Keychain_FOUND OR Qt5Keychain_FOUND)
+    if(Qt6Keychain_FOUND)
         set(VNOTE_KEYCHAIN_AVAILABLE TRUE)
-        if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
-            message(STATUS "QtKeychain: found system Qt6Keychain (target Qt6Keychain::Qt6Keychain)")
-        else()
-            message(STATUS "QtKeychain: found system Qt5Keychain (target Qt5Keychain::Qt5Keychain)")
-        endif()
+        message(STATUS "QtKeychain: found system Qt6Keychain (target Qt6Keychain::Qt6Keychain)")
     else()
         message(STATUS "QtKeychain: system QtKeychain not found, falling back to FetchContent (v0.14.3)")
         include(FetchContent)
         # Configure QtKeychain build options before population.
-        if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
-            set(BUILD_WITH_QT6 ON CACHE BOOL "Build QtKeychain with Qt6" FORCE)
-        else()
-            set(BUILD_WITH_QT6 OFF CACHE BOOL "Build QtKeychain with Qt5" FORCE)
-        endif()
         set(BUILD_TEST_APPLICATION OFF CACHE BOOL "Disable QtKeychain test app" FORCE)
         set(BUILD_TRANSLATIONS OFF CACHE BOOL "Disable QtKeychain translations" FORCE)
         FetchContent_Declare(
@@ -143,7 +101,7 @@ set(VNOTE_KEYCHAIN_AVAILABLE FALSE)
             GIT_TAG        0.14.3
         )
         FetchContent_MakeAvailable(qtkeychain)
-        if(TARGET Qt6Keychain OR TARGET qt6keychain OR TARGET Qt5Keychain OR TARGET qt5keychain)
+        if(TARGET Qt6Keychain OR TARGET qt6keychain)
             set(VNOTE_KEYCHAIN_AVAILABLE TRUE)
             message(STATUS "QtKeychain: fetched and built v0.14.3")
         else()
@@ -159,13 +117,6 @@ add_subdirectory(src)
 option(VNOTE_BUILD_THEME_DEMO "Build the theme visibility demo" OFF)
 if(VNOTE_BUILD_THEME_DEMO)
     add_subdirectory(tools/theme-demo)
-endif()
-
-# tlsprobe: Windows-only CI gate proving the packaged build can initialize TLS.
-# Deliberately in the default ALL target (so the Qt5 job's plain `cmake --build .`
-# produces it) and independent of VNOTE_BUILD_TESTS, which that job sets to OFF.
-if(WIN32)
-    add_subdirectory(tools/tlsprobe)
 endif()
 
 enable_testing()

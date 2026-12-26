@@ -728,7 +728,7 @@
                 "icon" : {
                     "fg" : "@base#icon#fg",
                     "selected" : {
-                        "fg" : "@base#info#fg"
+                        "fg" : "@base#icon#selected#fg"
                     }
                 }
             },

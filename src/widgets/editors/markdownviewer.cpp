@@ -6,8 +6,6 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QPointer>
-#include <QQuickWidget>
-#include <QQuickWindow>
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
 #include <QWebEngineContextMenuData>
 #else
@@ -87,9 +85,6 @@ MarkdownViewer::MarkdownViewer(MarkdownViewerAdapter *p_adapter, const ViewWindo
   connect(page(), &QWebEnginePage::loadFinished, this, [this](bool p_ok) {
     if (!p_ok) {
       adapter()->cancelImageView();
-    } else {
-      // A cold page may create its rendering widget after the first show.
-      configureReaderSceneGraph();
     }
   });
   connect(page(), &QWebEnginePage::renderProcessTerminated, p_adapter,
@@ -107,25 +102,6 @@ MarkdownViewer::MarkdownViewer(MarkdownViewerAdapter *p_adapter, const ViewWindo
             mimeData->setHtml(p_html);
             ClipboardUtils::setMimeDataToClipboard(QApplication::clipboard(), mimeData.release());
           });
-}
-
-void MarkdownViewer::showEvent(QShowEvent *p_event) {
-  // Moving a tab to another window can replace the Quick window without reloading the page.
-  configureReaderSceneGraph();
-  RenderedDocumentViewer::showEvent(p_event);
-}
-
-void MarkdownViewer::configureReaderSceneGraph() {
-  if (!m_viewWindow2 || m_policy != Policy::Ordinary) {
-    return;
-  }
-
-  // Let Qt release the rendering surface on hide without discarding the live page.
-  // WebEngine's use of a Quick widget is not guaranteed across Qt versions.
-  auto *quick = findChild<QQuickWidget *>(Qt::FindDirectChildrenOnly);
-  if (auto *window = quick ? quick->quickWindow() : nullptr) {
-    window->setPersistentSceneGraph(false);
-  }
 }
 
 MarkdownViewerAdapter *MarkdownViewer::adapter() const {

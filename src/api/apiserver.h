@@ -18,8 +18,6 @@ public:
   void stop();
   bool isListening() const;
   QString instanceId() const;
-  // Per-listener proof key for the owner-private CLI descriptor, never HTTP data.
-  QByteArray listenerKey() const;
 
 private:
   struct Impl;

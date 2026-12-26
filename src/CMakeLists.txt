@@ -7,7 +7,7 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 # submodules' include(GNUInstallDirs) has already cached "bin" by the time this
 # file is processed, so a set() at this point is silently ignored.
 
-find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Concurrent Core Gui Network PrintSupport Sql Quick QuickWidgets Svg Widgets WebChannel WebEngineWidgets LinguistTools)
+find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Concurrent Core Gui Network PrintSupport Sql Svg Widgets WebChannel WebEngineWidgets LinguistTools)
 find_package(Qt${QT_DEFAULT_MAJOR_VERSION} OPTIONAL_COMPONENTS Core5Compat)
 
 if ((QT_DEFAULT_MAJOR_VERSION GREATER 5))
@@ -182,17 +182,10 @@ endif()
 if(APPLE)
     set_property(TARGET vnote APPEND PROPERTY BUILD_RPATH "@executable_path/../Frameworks")
     set_property(TARGET vnote APPEND PROPERTY INSTALL_RPATH "@executable_path/../Frameworks")
-    if(TARGET vnote-cli)
-      set_property(TARGET vnote-cli APPEND PROPERTY BUILD_RPATH "@executable_path/../Frameworks")
-      set_property(TARGET vnote-cli APPEND PROPERTY INSTALL_RPATH "@executable_path/../Frameworks")
-    endif()
 elseif(UNIX)
     file(RELATIVE_PATH VX_RUNTIME_LIBDIR "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
     set_property(TARGET vnote APPEND PROPERTY INSTALL_RPATH "$ORIGIN/${VX_RUNTIME_LIBDIR}")
-    if(TARGET vnote-cli)
-      set_property(TARGET vnote-cli APPEND PROPERTY INSTALL_RPATH "$ORIGIN/${VX_RUNTIME_LIBDIR}")
-      set_property(TARGET vnote-cli PROPERTY BUILD_RPATH_USE_ORIGIN TRUE)
-    endif()
+    set_property(TARGET vnote PROPERTY BUILD_RPATH_USE_ORIGIN TRUE)
 endif()
 
 # Stage all translation catalogs next to the build-tree executable so local runs
@@ -266,12 +259,6 @@ target_compile_definitions(vnote PRIVATE
 add_subdirectory(net)
 add_subdirectory(core)
 add_subdirectory(integrations/httpapi)
-# The CLI and owner-IPC wire are upstream 4.21 additions written for Qt 6;
-# the Qt 5.15 / Windows 7 variant does not build them.
-if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
-  add_subdirectory(integrations/owneripc)
-  add_subdirectory(cli)
-endif()
 
 # Shared sync validation is compiled in core_services rather than in vnote.
 if((QT_DEFAULT_MAJOR_VERSION EQUAL 6))

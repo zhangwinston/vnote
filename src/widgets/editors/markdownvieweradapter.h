@@ -65,11 +65,12 @@ public:
   // Native render token and the exact UTF-8 source parsed for this HTML.
   void setRenderedHtml(QString p_generation, const QString &p_html, int p_lineNumber = -1,
                        const QByteArray &p_source = QByteArray());
-  bool matchesRenderedSource(const QString &p_text) const {
-    return !m_source.isNull() && QUtf8StringView(m_source) == p_text;
-  }
-  // Read-only presentation of a task changes in place, without a new HTML generation.
-  void updateTaskSource(const QString &p_text) { m_source = p_text.toUtf8(); }
+
+  // Stage the immutable source map immediately before publishing the matching HTML.
+  void setCommentRuns(const QString &p_generation, const QJsonArray &p_runs);
+  void showCommentHighlights(const QJsonArray &p_ranges, const QString &p_scrollId = {});
+  void requestCommentSelection(const QString &p_reattachId = {});
+  void setCommentCaptureEnabled(bool p_enabled);
 
   // Update <base href> on a warm viewer shell before HTML dispatch (ordered via pending actions).
   void setBaseUrl(const QString &p_baseUrl);
@@ -107,6 +108,11 @@ public:
 public slots:
   // Returns only a validated passive image data URL, or an empty string.
   QString protectedImageUrl(const QString &p_url);
+
+  void reportCommentSelection(const QString &p_generation, const QString &p_requestId, int p_start,
+                              int p_end);
+  void activateComment(const QString &p_generation, const QString &p_id);
+  void reportCommentGesture(const QString &p_generation, int p_start, int p_end);
 
   void highlightCodeBlocks(const QString &p_requestId, const QString &p_generation,
                            const QJsonArray &p_blocks);
@@ -150,6 +156,12 @@ signals:
   // A native HTML fragment is ready for the current page.
   void htmlUpdated(const QString &p_html, const QString &p_generation);
 
+  void commentRunsUpdated(const QString &p_generation, const QJsonArray &p_runs);
+  void commentHighlightsUpdated(const QString &p_generation, const QJsonArray &p_ranges,
+                                const QString &p_scrollId);
+  void commentSelectionRequested(const QString &p_generation, const QString &p_requestId);
+  void commentCaptureChanged(const QString &p_generation, bool p_enabled);
+
   // Current editor line number is updated.
   void editLineNumberUpdated(int p_lineNumber);
 
@@ -189,14 +201,24 @@ signals:
   // Web side requested to toggle a task list item.
   void taskListItemToggleRequested(const QString &p_generation, int p_lineNumber, bool p_checked);
 
+  void commentSelectionReady(const QString &p_generation, int p_start, int p_end,
+                             const QString &p_reattachId);
+  void commentActivated(const QString &p_generation, const QString &p_id);
+
 private:
+  void deliverCommentSelection(const QString &p_generation, int p_start, int p_end,
+                               const QString &p_reattachId);
+
   bool prepareDocument(const QString &p_generation) override;
   bool documentCurrent() const override;
   void sendFragment(const QString &p_html, const QString &p_generation) override;
+  void finishDocument() override;
   void cancelDocumentWork() override;
   void clearDocument() override;
   void pageReset() override;
   void dispatchPosition(const Position &p_position) override;
+
+  void retireComments();
 
   void initializeSyntaxHighlighting();
 
@@ -210,6 +232,15 @@ private:
   QString m_pendingImageViewUrl;
 
   QByteArray m_source;
+
+  QString m_commentGeneration;
+  QJsonArray m_commentRuns;
+  QSet<QString> m_commentIds;
+  // An opaque, single-use request token crosses the channel, never the reattach intent.
+  quint64 m_commentSequence = 0;
+  QString m_commentRequest;
+  QString m_commentReattachId;
+  bool m_commentCaptureEnabled = false;
 
   // Headings from web side.
   QVector<Heading> m_headings;

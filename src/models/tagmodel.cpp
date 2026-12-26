@@ -29,7 +29,11 @@ TagModel::TagModel(ServiceLocator &p_services, QObject *p_parent)
   }
   if (auto *bridge = m_services.get<EventBridge>()) {
     connect(bridge, &EventBridge::fileChanged, this,
-            [this](const QString &, const QString &p_notebookId) { onTagsChanged(p_notebookId); });
+            [this](const QString &p_event, const QString &p_notebookId) {
+              if (p_event != QStringLiteral("file.saved")) {
+                onTagsChanged(p_notebookId);
+              }
+            });
   }
   if (auto *sync = m_services.get<SyncService>()) {
     connect(sync, &SyncService::workingTreeChanged, this, &TagModel::onTagsChanged);
@@ -127,11 +131,6 @@ QVariant TagModel::data(const QModelIndex &p_index, int p_role) const {
   const TagNodeInfo &info = nodeIt.value();
   switch (p_role) {
   case Qt::DisplayRole:
-    return info.implicit ? info.name.section(QLatin1Char('/'), -1) : info.name;
-  case TagFilterRole:
-    return info.implicit ? QStringLiteral("#") + info.name : info.name;
-  case ImplicitTagRole:
-    return info.implicit;
   case TagNameRole:
     return info.name;
 
@@ -164,16 +163,8 @@ Qt::ItemFlags TagModel::flags(const QModelIndex &p_index) const {
   }
 
   const QString tagName = tagNameFromIndex(p_index);
-  const auto node = m_nodeCache.constFind(tagName);
-  if (node == m_nodeCache.cend()) {
+  if (!m_nodeCache.contains(tagName)) {
     return Qt::NoItemFlags;
-  }
-  if (node->implicit) {
-    if (node->noteCount < 0) {
-      return Qt::ItemIsEnabled; // Navigation-only prefix, no direct membership.
-    }
-    return m_incompatibleTags.contains(tagName) ? Qt::ItemIsSelectable
-                                                : Qt::ItemIsEnabled | Qt::ItemIsSelectable;
   }
   if (m_incompatibleTags.contains(tagName)) {
     return Qt::ItemIsSelectable | Qt::ItemIsDropEnabled;
@@ -228,7 +219,7 @@ bool TagModel::canDropMimeData(const QMimeData *p_data, Qt::DropAction p_action,
     return false;
   }
   const QString parentName = p_parent.isValid() ? tagNameFromIndex(p_parent) : QString();
-  if ((p_parent.isValid() && !(flags(p_parent) & Qt::ItemIsDropEnabled)) ||
+  if ((p_parent.isValid() && !m_nodeCache.contains(parentName)) ||
       m_nodeCache.constFind(tagName)->parent == parentName) {
     return false;
   }
@@ -293,7 +284,6 @@ void TagModel::setReloadEnabled(bool p_enabled) {
 }
 
 void TagModel::clearCache() {
-  m_loadedNotebookId.clear();
   m_nodeCache.clear();
   m_childrenCache.clear();
   m_indexIdCache.clear();
@@ -308,21 +298,14 @@ void TagModel::reload() {
     return;
   }
   m_dirty = false;
-  bool pending = false;
+  ++m_hierarchyRevision;
 
   QVector<TagRecord> tags;
   QHash<QString, int> counts;
   if (!m_notebookId.isEmpty()) {
     if (auto *service = m_services.get<TagCoreService>()) {
-      tags = service->listIndexedTags(m_notebookId, &pending);
-      if (pending) {
-        requestReload();
-        if (m_loadedNotebookId == m_notebookId) {
-          return;
-        }
-        // Configured tags are immediately usable, even while the first scan yields.
-        tags = service->listTags(m_notebookId);
-      } else if (!tags.isEmpty()) {
+      tags = service->listTags(m_notebookId);
+      if (!tags.isEmpty()) {
         const auto countRecords = service->countFilesByTag(m_notebookId);
         counts.reserve(countRecords.size());
         for (const auto &record : countRecords) {
@@ -336,7 +319,6 @@ void TagModel::reload() {
     }
   }
 
-  ++m_hierarchyRevision;
   bool hierarchyChanged = m_loadedNotebookId != m_notebookId;
   int tagCount = 0;
   for (const auto &tag : tags) {
@@ -346,8 +328,7 @@ void TagModel::reload() {
     }
     ++tagCount;
     const auto it = m_nodeCache.constFind(name);
-    if (it == m_nodeCache.cend() || it->parent != tag.m_parent || it->implicit != tag.m_implicit ||
-        (tag.m_implicit && (it->noteCount >= 0) != counts.contains(name))) {
+    if (it == m_nodeCache.cend() || it->parent != tag.m_parent) {
       hierarchyChanged = true;
     }
   }
@@ -365,7 +346,6 @@ void TagModel::reload() {
       info.name = name;
       info.parent = tag.m_parent;
       info.metadata = tag.m_metadata;
-      info.implicit = tag.m_implicit;
       info.noteCount = counts.value(name, -1);
       m_nodeCache.insert(name, info);
     }
@@ -396,9 +376,7 @@ void TagModel::reload() {
       }
     }
   }
-  if (!pending) {
-    emit tagsReloaded();
-  }
+  emit tagsReloaded();
 }
 
 void TagModel::onTagsChanged(const QString &p_notebookId) {
@@ -433,8 +411,7 @@ void TagModel::scheduleReload() {
 void TagModel::setIncompatibleTags(const QStringList &p_tags) {
   QSet<QString> incompatibleTags;
   for (const auto &tag : p_tags) {
-    const auto node = m_nodeCache.constFind(tag);
-    if (!tag.isEmpty() && (node == m_nodeCache.cend() || !node->implicit || node->noteCount >= 0)) {
+    if (!tag.isEmpty()) {
       incompatibleTags.insert(tag);
     }
   }
@@ -533,8 +510,6 @@ QString TagModel::fullTagPath(const QString &p_tagName) const {
     return p_tagName;
   }
 
-  if (m_nodeCache.constFind(p_tagName)->implicit)
-    return p_tagName;
   QStringList parts;
   QString current = p_tagName;
   // Walk up the parent chain, guard against cycles.

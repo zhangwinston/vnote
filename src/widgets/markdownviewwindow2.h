@@ -61,7 +61,6 @@ class MarkdownViewWindow2 : public ViewWindow2 {
 public:
   friend class TextViewWindowHelper;
   friend class MarkdownComments;
-  friend class MarkdownViewerPool;
 
   explicit MarkdownViewWindow2(ServiceLocator &p_services, const Buffer2 &p_buffer,
                                QWidget *p_parent = nullptr,
@@ -211,20 +210,13 @@ private:
   bool nativeRenderSourceIsCurrent() const;
   bool pendingSourcePositionIsCurrent() const;
   bool readerDocumentCurrent() const;
-  bool reuseReaderForBuffer(const QString &p_content, int p_revision);
-  bool canCaptureReadPosition() const;
   void applyPendingPersistentLine();
 
   void updateJobRenderContext();
 
   void invalidateWebJobs(bool p_suspend = false);
 
-  bool canSuspendReader() const;
-  bool canEvictForCapacity() const;
-  void scheduleReaderTrim();
-  void stopInactiveReaderTimer();
-  void updateInactiveReaderTimer(bool p_restart = false, bool p_recent = false);
-  void resetPrinter();
+  void updateInactiveReaderTimer(bool p_restart = false);
 
   void unloadInactiveReader();
 
@@ -261,7 +253,6 @@ private:
 
   bool outlineSourceWriterCurrent() const;
   void publishSourceOutline();
-  void publishReaderOutline();
   void reconcileOutlineSourceEdit();
   void invalidateOutlineSourceHistory();
   bool replayOutlineSourceEdit(const QSharedPointer<OutlineSourceEditReceipt> &p_receipt,
@@ -330,8 +321,6 @@ private:
   // Apply a task list checkbox toggle requested from the preview.
   // @p_lineNumber: 0-based source line of the task list item.
   void onTaskListItemToggleRequested(const QString &p_generation, int p_lineNumber, bool p_checked);
-  void setHtmlToMarkdownPending(bool p_pending, TimeStamp p_timeStamp = 0);
-  void clearHtmlToMarkdownPending();
 
   // Controllers (owned via QObject parent).
   MarkdownComments *m_comments = nullptr;
@@ -365,9 +354,6 @@ private:
   // Column-based status bar glue (built eagerly in setupUI, attached to the
   // editor once it exists). Managed by QObject (this).
   EditorStatusBarBinder *m_statusBinder = nullptr;
-  int m_htmlToMarkdownStatusColumn = -1;
-  bool m_htmlToMarkdownPending = false;
-  TimeStamp m_htmlToMarkdownTimeStamp = 0;
 
   // State.
   bool m_propagateEditorToBuffer = false;
@@ -381,7 +367,6 @@ private:
   int m_nativeRenderLineNumber = -1;
   bool m_renderUsesEditor = false;
   bool m_waitingNativeDocument = false;
-  bool m_editorWebRefreshPending = false;
   bool m_nativeLocking = false;
   bool m_applyingTaskToggle = false;
   bool m_editSectionNumberEnabled = false;
@@ -425,14 +410,11 @@ private:
 
   QTimer *m_syncPreviewTimer = nullptr;
   QTimer *m_inactiveReaderTimer = nullptr;
-  int m_pendingHeadingLinks = 0;
   int m_inactiveReaderTimeoutMinutes = -1;
-  bool m_shownAsCurrent = false;
   bool m_readerResourcesSuspended = false;
   bool m_readerLifecycleClosing = false;
   struct InactiveReaderState {
     int m_topLineNumber = -1;
-    int m_persistentReadRevision = -1;
     qreal m_zoomFactor = 1.0;
     QList<int> m_splitterSizes;
   };

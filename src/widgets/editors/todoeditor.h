@@ -105,7 +105,6 @@ private:
   bool canQuickAdd() const;
   void refreshQuickAdd();
   QString quickAddDestination();
-  QDate quickAddDueDate() const;
   void showQuickAddListMenu();
   void showQuickAddDueMenu();
   void pickQuickAddDueDate();

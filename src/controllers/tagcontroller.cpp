@@ -64,7 +64,7 @@ void TagController::onTagsSelected(const QStringList &p_selectedTags) {
   }
   QStringList incompatibleTags;
 
-  const auto allTags = tagCoreService->listIndexedTags(notebookId);
+  const auto allTags = tagCoreService->listTags(notebookId);
   for (const auto &tag : allTags) {
     const auto &tagName = tag.m_name;
     if (!tagName.isEmpty() && !selectedTagSet.contains(tagName) &&
@@ -177,7 +177,7 @@ void TagController::handleNewTagResult(const QString &p_notebookId, const QStrin
   // Extract the leaf tag name (last component of the path) so the view can locate it.
   const QString leafTag = p_tagName.section(QLatin1Char('/'), -1);
   if (!leafTag.isEmpty()) {
-    emit tagCreated(notebookId, leafTag);
+    emit tagCreated(leafTag);
   }
 }
 

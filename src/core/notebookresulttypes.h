@@ -35,20 +35,11 @@ struct TagRecord {
   QString m_name;
   QString m_parent;
   QJsonValue m_metadata = QJsonObject();
-  bool m_implicit = false;
 };
 
 struct TagCountRecord {
   QString m_tag;
   qint64 m_count = 0;
-};
-
-struct TagSourceCounts {
-  QString m_name;
-  int m_inline = 0;
-  int m_yaml = 0;
-  int m_markdown = 0;
-  int m_manualOverlap = 0;
 };
 
 struct TagFileMatch {

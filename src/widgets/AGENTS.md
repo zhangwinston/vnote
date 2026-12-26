@@ -435,12 +435,11 @@ notebook switches clear both.
 `TagController` derives compatible tags from the complete tag sets of already-matching
 notes, preserving AND semantics without one query per other tag.
 
-Invalidations come from `TagService::tagsChanged`, queued `EventBridge` membership,
-save/reload and folder/notebook-config events, and `SyncService::workingTreeChanged` after
-metadata publication. The explorer yields between Markdown indexing batches; only configured
-tags can be moved or deleted here. Edit `#tags` and front matter in the note. Do not query from vxcore's
+Invalidations come from `TagService::tagsChanged`, queued `EventBridge` membership and
+folder/notebook-config events, and `SyncService::workingTreeChanged` after metadata
+publication. Plain `file.saved` is not a tag invalidation. Do not query from vxcore's
 synchronous event callback: config publication can precede its SQLite update.
-No user configuration migration is needed. Coverage:
+No configuration/schema changes or migration are needed. Coverage:
 `tests/widgets/test_tagexplorer2.cpp` and `tests/gui/test_treechildcountdelegate.cpp`.
 
 ### ViewArea Framework
@@ -1158,7 +1157,7 @@ draft and destination, then refreshes to its execution date before insertion so 
 remains visible and selected. Explicit date fields in `addTask()` / `updateTask()` stay literal.
 Quick-add places icon-only Select List and Add Due Date buttons after the task input (no Add button;
 Enter submits), with the effective list/date in their tooltips. Their menus change only the draft; the calendar
-requires OK. A chosen date applies in every view; unfiltered Planned defaults to today (without leaking that default into other views, and refreshes to the execution date on submit).
+requires OK. A chosen date applies in every view; only unfiltered Planned requires one.
 All Tasks, Report and search/tag results hide the entire quick-add row and reject submission.
 An explicit destination applies only in the view where it was chosen. Switching lists or smart
 views resets the target to the open real list or, for smart views, the default Tasks list.
@@ -1639,12 +1638,6 @@ normalize to 0..1440. The searchable Read setting applies live. A single-shot `i
 counts whole-window hidden time, not focus loss or preview-pane visibility. A changed timeout
 restarts the full interval; visible split/detached panes remain loaded. Printing/mode switches
 postpone eviction. Disabled or successfully closing windows stop their timer.
-
-With unloading enabled, keep at most the two most recently hidden ordinary Markdown readers
-warm across all windows. Older readers can unload before the timeout. Never disables both limits.
-Visible panes, protected readers (timeout only), editor-only views without a reader and the
-unbound spare do not count. Trim after tab switches settle; wait for printing, mode changes,
-explicit paste conversions and native heading requests rather than cancelling user actions.
 
 Eviction suspends job admission before cancelling work, drops preview rasters/DevTools and deletes
 the reader, its adapter/channel/session, and any per-view protected profile/fallback. Shared ordinary
@@ -2740,10 +2733,8 @@ second file type needs no dock work at all.
   `getCommentProvider()` returns null by default. `MainWindow2` switches providers before updating
   visibility on `currentViewWindowChanged`, so pending edits flush to the original provider.
   Unsupported views (including no current view) hide Comments and disable its dock/menu toggle.
-  Supported views with empty comments keep the dock/menu toggle enabled but do not auto-show
-  Comments (and hide it if the last comment is removed). Switching to a supported note with
-  comments, or adding the first comment, shows Comments, except while Expand Content Area hides
-  non-floating, non-kept docks. Startup restoration and expand/collapse apply the same gate.
+  Switching to a supported note shows Comments, except while Expand Content Area hides non-floating,
+  non-kept docks. Startup restoration and expand/collapse apply the same capability gate.
   Remembered Comments dimensions are applied only after its dock is shown and laid out;
   unsupported views must not replace them with hidden or pre-layout geometry.
 - `CommentProvider` is a pure DATA + SIGNALS object. It holds a `CommentSet` and a selection, and

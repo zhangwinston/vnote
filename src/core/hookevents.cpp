@@ -449,8 +449,6 @@ QVariantMap NotebookOpenEvent::toVariantMap() const {
   m[QLatin1String(vxcore::kJsonKeyNotebookId)] = notebookId;
   m[QStringLiteral("notebookName")] = notebookName;
   m[QLatin1String(vxcore::kJsonKeyRootFolder)] = rootFolder;
-  if (fromClone)
-    m[QStringLiteral("fromClone")] = true;
   return m;
 }
 
@@ -459,7 +457,6 @@ NotebookOpenEvent NotebookOpenEvent::fromVariantMap(const QVariantMap &p_args) {
   e.notebookId = p_args.value(QLatin1String(vxcore::kJsonKeyNotebookId)).toString();
   e.notebookName = p_args.value(QStringLiteral("notebookName")).toString();
   e.rootFolder = p_args.value(QLatin1String(vxcore::kJsonKeyRootFolder)).toString();
-  e.fromClone = p_args.value(QStringLiteral("fromClone")).toBool();
   return e;
 }
 

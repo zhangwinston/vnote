@@ -74,8 +74,6 @@ private:
 
   QCheckBox *m_smartTableCheckBox = nullptr;
 
-  QCheckBox *m_autoTagCompletionCheckBox = nullptr;
-
   QCheckBox *m_autoNumberOrderedListsCheckBox = nullptr;
 
   QCheckBox *m_alignTableSourceCheckBox = nullptr;

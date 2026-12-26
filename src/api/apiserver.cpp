@@ -3,14 +3,12 @@
 #include "apiaudit.h"
 #include "apiauth.h"
 #include "apioperations.h"
-#include "apiprotocol.h"
 #include "iapibackend.h"
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QMap>
-#include <QMessageAuthenticationCode>
 #include <QRegularExpression>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QStringDecoder>
@@ -28,7 +26,6 @@
 #include <optional>
 
 using namespace vnotex;
-using namespace vnotex::apiprotocol;
 
 namespace {
 constexpr int c_deadlineSeconds = 20;
@@ -257,10 +254,17 @@ private:
   int m_pos = 0;
 };
 
-} // namespace
+struct Route {
+  ApiCommand command;
+  enum class Local { None, Info, Operation } local = Local::None;
+  QString operationId;
+  QByteArray allowed;
+  QString auditTemplate;
+  bool mutation = false;
+  bool body = false;
+};
 
-ApiError vnotex::apiprotocol::parseRoute(const HttpRequest &p_request, Route *p_route,
-                                         bool p_headersOnly) {
+ApiError parseRoute(const HttpRequest &p_request, Route *p_route, bool p_headersOnly) {
   if (!p_request.target.startsWith("/api/v1/") || p_request.target.contains('#') ||
       p_request.target.contains('\\') || p_request.target.size() > 4096) {
     return invalid(QStringLiteral("Invalid request target"));
@@ -530,29 +534,6 @@ ApiError vnotex::apiprotocol::parseRoute(const HttpRequest &p_request, Route *p_
   return {};
 }
 
-QJsonObject vnotex::apiprotocol::info(const QString &p_instance, qint64 p_maxBodyBytes,
-                                      bool p_trash) {
-  QJsonArray capabilities{"savedContent", "liveContent", "search", "create",
-                          "replace",      "append",      "rename"};
-  if (p_trash) {
-    capabilities.append("trash");
-  }
-  return {{"apiVersion", "1"},
-          {"instanceId", p_instance},
-          {"capabilities", capabilities},
-          {"limits", QJsonObject{{"requestBodyBytes", p_maxBodyBytes},
-                                 {"listItems", 200},
-                                 {"searchItems", 50},
-                                 {"contentBytes", 1048576},
-                                 {"backendDeadlineSeconds", c_deadlineSeconds},
-                                 {"activeOperations", 16},
-                                 {"activeOperationsPerToken", 4},
-                                 {"retainedOperations", 256},
-                                 {"operationRetentionSeconds", 900},
-                                 {"activeAndQueuedSearches", 3}}}};
-}
-
-namespace {
 struct Waiter {
   std::mutex mutex;
   std::condition_variable ready;
@@ -585,7 +566,6 @@ struct ApiServer::Impl {
   ApiAuth &auth;
   HttpServer http;
   QString instance = QUuid::createUuid().toString(QUuid::Id128);
-  const QByteArray listenerKey = QUuid::createUuid().toRfc4122() + QUuid::createUuid().toRfc4122();
   std::shared_ptr<Shared> shared = std::make_shared<Shared>(instance);
   QByteArray host;
   qsizetype maxBodyBytes = 1048576;
@@ -605,7 +585,7 @@ struct ApiServer::Impl {
     return auth.authenticate(authorization.mid(7));
   }
 
-  std::optional<HttpResponse> admit(HttpRequest &p_request, bool p_headersOnly) const {
+  std::optional<HttpResponse> admit(HttpRequest &p_request) const {
     const auto &requestId = p_request.audit.requestId;
     if (shared->stopping.load()) {
       return problem({503, QStringLiteral("stopping"), QStringLiteral("The API is stopping")},
@@ -625,33 +605,6 @@ struct ApiServer::Impl {
                       QStringLiteral("Cookies are not accepted")},
                      requestId);
     }
-    // cpp-httplib closes error responses. A valid owner-local probe gets a
-    // bodyless success on this connection, never API data or a principal.
-    if (p_request.method == "OPTIONS" && p_request.target == "/api/v1/info" &&
-        p_request.headerCount("Authorization") == 1 && !p_request.headerCount("Content-Length") &&
-        !p_request.headerCount("Transfer-Encoding") && !p_request.headerCount("Expect")) {
-      const auto authHeader = p_request.header("Authorization");
-      const QByteArray prefix = "VNote-Probe ";
-      if (authHeader.startsWith(prefix) && authHeader.size() == prefix.size() + 32 + 64) {
-        const auto nonce = authHeader.mid(prefix.size(), 32);
-        const auto mac = [&](const QByteArray &role) {
-          return QMessageAuthenticationCode::hash(role + nonce + instance.toLatin1(), listenerKey,
-                                                  QCryptographicHash::Sha256)
-              .toHex();
-        };
-        if (authHeader.right(64) == mac("client")) {
-          if (p_headersOnly)
-            return std::nullopt;
-          HttpResponse response;
-          response.status = 204;
-          response.headers = {{"Cache-Control", "no-store"},
-                              {"X-Request-Id", requestId.toLatin1()},
-                              {"X-Content-Type-Options", "nosniff"},
-                              {"X-VNote-Proof", mac("server")}};
-          return response;
-        }
-      }
-    }
     const auto identity = principal(p_request);
     if (!identity) {
       return problem({401, QStringLiteral("invalid_token"),
@@ -659,13 +612,6 @@ struct ApiServer::Impl {
                      requestId);
     }
     p_request.audit.principalId = identity->tokenId;
-    if (p_request.headerCount("X-VNote-Instance") &&
-        (p_request.headerCount("X-VNote-Instance") != 1 ||
-         p_request.header("X-VNote-Instance") != instance.toLatin1())) {
-      return problem(
-          {409, QStringLiteral("instance_changed"), QStringLiteral("The desktop instance changed")},
-          requestId);
-    }
     Route route;
     const auto error = parseRoute(p_request, &route, true);
     p_request.audit.routeTemplate = route.auditTemplate;
@@ -701,7 +647,7 @@ struct ApiServer::Impl {
   }
 
   HttpResponse handle(HttpRequest &p_request) {
-    if (auto denial = admit(p_request, false)) {
+    if (auto denial = admit(p_request)) {
       return std::move(*denial);
     }
     const auto &requestId = p_request.audit.requestId;
@@ -722,7 +668,24 @@ struct ApiServer::Impl {
       return problem(policy, requestId);
     }
     if (route.local == Route::Local::Info) {
-      return json(apiprotocol::info(instance, maxBodyBytes, true), requestId);
+      return json(
+          {{QStringLiteral("apiVersion"), QStringLiteral("1")},
+           {QStringLiteral("instanceId"), instance},
+           {QStringLiteral("capabilities"),
+            QJsonArray{"savedContent", "liveContent", "search", "create", "replace", "append",
+                       "rename", "trash"}},
+           {QStringLiteral("limits"),
+            QJsonObject{{QStringLiteral("requestBodyBytes"), static_cast<qint64>(maxBodyBytes)},
+                        {QStringLiteral("listItems"), 200},
+                        {QStringLiteral("searchItems"), 50},
+                        {QStringLiteral("contentBytes"), 1048576},
+                        {QStringLiteral("backendDeadlineSeconds"), c_deadlineSeconds},
+                        {QStringLiteral("activeOperations"), 16},
+                        {QStringLiteral("activeOperationsPerToken"), 4},
+                        {QStringLiteral("retainedOperations"), 256},
+                        {QStringLiteral("operationRetentionSeconds"), 900},
+                        {QStringLiteral("activeAndQueuedSearches"), 3}}}},
+          requestId);
     }
     if (route.local == Route::Local::Operation) {
       const auto result = shared->operations.lookup(route.operationId, identity->tokenId);
@@ -871,7 +834,7 @@ bool ApiServer::start(const HttpServerOptions &p_options, QString *p_error) {
   auto options = p_options;
   options.accessObserver = logApiAccess;
   const bool result = m_impl->http.start(
-      options, [impl = m_impl.get()](HttpRequest &request) { return impl->admit(request, true); },
+      options, [impl = m_impl.get()](HttpRequest &request) { return impl->admit(request); },
       [impl = m_impl.get()](HttpRequest &request) { return impl->handle(request); }, p_error);
   m_impl->started = result;
   return result;
@@ -901,4 +864,3 @@ void ApiServer::stop() {
 
 bool ApiServer::isListening() const { return m_impl->http.isListening(); }
 QString ApiServer::instanceId() const { return m_impl->instance; }
-QByteArray ApiServer::listenerKey() const { return m_impl->listenerKey; }

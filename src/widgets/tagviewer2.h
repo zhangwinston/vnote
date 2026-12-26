@@ -7,10 +7,8 @@
 #include <QList>
 #include <QSet>
 #include <QString>
-#include <QTimer>
 
 #include <core/nodeidentifier.h>
-#include <core/notebookresulttypes.h>
 
 class QLineEdit;
 class QListWidget;
@@ -24,8 +22,10 @@ class ServiceLocator;
 // Displays a flat list of tags with search, toggle, and inline creation.
 // Designed to be embedded in a popup (TagPopup/ButtonPopup) or a dialog.
 //
-// The displayed state combines all sources. Only the independent manual state
-// participates in popup saves and the batch dialog's added/removed deltas.
+// Supports MULTIPLE target nodes: each tag carries a tri-state (None / Partial /
+// All) describing how many of the targets currently carry it. The dialog path
+// consumes addedTags()/removedTags() and applies the DELTA through the
+// controller; save() is the legacy single-node overwrite kept for TagPopup2.
 class TagViewer2 : public QFrame {
   Q_OBJECT
 
@@ -53,9 +53,6 @@ public:
   // universally applied tag as Partial. Callers should warn when this is > 0.
   int unreadableTargetCount() const;
 
-  // Promote only suggestions the user actually applied, never on cancel.
-  bool prepareAssignments();
-
   // Save tag changes. Returns true if save succeeded or no changes needed.
   // LEGACY single-node overwrite path used only by TagPopup2; returns false for
   // a multi-node selection.
@@ -66,22 +63,17 @@ public:
 
 protected:
   bool eventFilter(QObject *p_obj, QEvent *p_event) override;
-  void hideEvent(QHideEvent *p_event) override;
 
 private:
   void setupUI();
 
   void updateTagList();
-  void loadTagSources();
-  bool isContentOnly(const QString &p_name) const;
-  TagState stateForCount(int p_count) const;
-  TagState effectiveState(const QString &p_name, TagState p_manual) const;
 
   void addTagItem(const QString &p_tagName, TagState p_state, bool p_prepend = false);
 
   QString itemTag(const QListWidgetItem *p_item) const;
 
-  const QIcon &tagIcon(const QString &p_name, TagState p_manual) const;
+  TagState itemTagState(const QListWidgetItem *p_item) const;
 
   void setItemTagState(QListWidgetItem *p_item, TagState p_state);
 
@@ -108,18 +100,15 @@ private:
 
   QList<NodeIdentifier> m_nodeIds;
 
-  int m_readableCount = 0;
-  QByteArray m_fileIdsJson;
-  QStringList m_assigned;
-  QTimer m_loadTimer;
-  QHash<QString, TagSourceCounts> m_sources;
-  QSet<QString> m_suggestions;
+  // The subset of m_nodeIds whose tags were read successfully; the tri-state
+  // counts and the "N of M" denominator are computed over these only.
+  QList<NodeIdentifier> m_readableNodeIds;
 
   QLineEdit *m_searchEdit = nullptr;
 
   QListWidget *m_tagList = nullptr;
 
-  // Manual assignments only. Content-derived tags are rendered, never saved here.
+  // Current per-tag state.
   QHash<QString, TagState> m_tagStates;
 
   // Per-tag state when setNodeIds() was called (for delta detection).
@@ -131,8 +120,6 @@ private:
   QIcon m_tagIcon;
 
   QIcon m_selectedTagIcon;
-  QIcon m_inlineTagIcon;
-  QIcon m_yamlTagIcon;
 };
 
 } // namespace vnotex
