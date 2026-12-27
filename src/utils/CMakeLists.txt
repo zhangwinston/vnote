@@ -15,8 +15,8 @@ target_sources(vnote PRIVATE
     htmlutils.cpp htmlutils.h
     notebookpathhelpers.cpp notebookpathhelpers.h
     noteautorename.cpp noteautorename.h
-    qtcompat.h
     pathutils.cpp pathutils.h
+    qtcompat.h
     scrollpreservationpolicy.cpp scrollpreservationpolicy.h
     sectionnumberutils.h
     stringutils.cpp stringutils.h
