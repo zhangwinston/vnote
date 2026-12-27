@@ -337,7 +337,7 @@ jobs:
           mv VNote*.AppImage VNote-${{env.VNOTE_VER}}-linux-${{ matrix.arch }}.AppImage
         working-directory: ${{env.CI_WORKSPACE}}/build
 
-      - name: Verify packaged CLI and Typst runtime
+      - name: Verify packaged Typst runtime
         working-directory: ${{env.CI_WORKSPACE}}/build
         run: |
           # Inspect the final, repacked AppImage rather than the Cargo output or
@@ -356,7 +356,6 @@ jobs:
           appdir = Path('squashfs-root').resolve()
           library = appdir / 'usr/lib/libvtextedit_typst.so.1'
           executable = appdir / 'usr/bin/vnote'
-          cli = appdir / 'usr/bin/vnote-cli'
           # Install-owned notices retain the configured GNUInstallDirs layout.
           cache = {}
           for line in Path('${{env.CI_WORKSPACE}}/build/CMakeCache.txt').read_text().splitlines():
