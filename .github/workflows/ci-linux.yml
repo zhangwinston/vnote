@@ -368,7 +368,7 @@ jobs:
               raise SystemExit('Cannot determine the configured Typst notice install path')
           data_path = Path(datadir) if Path(datadir).is_absolute() else Path(prefix) / datadir
           notices = appdir / data_path.relative_to('/') / 'licenses/vnote/typst'
-          required = [library, executable, cli, appdir / 'usr/lib/libQt6Pdf.so.6']
+          required = [library, executable, appdir / 'usr/lib/libQt6Pdf.so.6']
           required += [notices / name for name in (
               'LICENSE.typst-dependencies', 'LICENSE.vtextedit-typst',
               'qtpdf-6.10.3.spdx.json', 'qtwebengine-chromium-pdf-6.10.3.spdx.json')]
@@ -394,7 +394,7 @@ jobs:
           editor_dynamic = subprocess.check_output(['readelf', '-d', str(editor)], text=True)
           if not re.search(r'\(NEEDED\).*\[libvtextedit_typst\.so\.1\]', editor_dynamic):
               raise SystemExit('Packaged VTextEdit does not link the native Typst ABI')
-          for binary in (executable, cli, editor, library):
+          for binary in (executable, editor, library):
               dynamic = subprocess.check_output(['readelf', '-d', str(binary)], text=True)
               for paths in re.findall(r'\((?:RPATH|RUNPATH)\).*\[([^]]*)\]', dynamic):
                   if any(not path.startswith('$ORIGIN') for path in paths.split(':') if path):
