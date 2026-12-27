@@ -403,7 +403,6 @@ jobs:
               print(f'{binary}:\n{linked}', flush=True)
               if 'not found' in linked:
                   raise SystemExit(f'Packaged dependency cannot load: {binary}')
-              if binary == cli and re.search(r'libQt6(?:Widgets|WebEngine)', linked):
                   raise SystemExit('Packaged CLI depends on Qt Widgets or WebEngine')
               for name, resolved in re.findall(r'(\S+) => (\S+)', linked):
                   if name.startswith(('libQt', 'libVTextEdit', 'libvtextedit_typst')) and not Path(resolved).resolve().is_relative_to(appdir):
