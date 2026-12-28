@@ -69,8 +69,10 @@ if(NOT EXISTS "${_vx_stage}/vnote.exe")
       "prune-package: '${_vx_stage}' does not look like a VNote install root "
       "(no vnote.exe at its top level); refusing to delete anything")
 endif()
-if(NOT EXISTS "${_vx_stage}/vnote-cli.exe" OR IS_DIRECTORY "${_vx_stage}/vnote-cli.exe")
-  message(FATAL_ERROR "prune-package: missing vnote-cli.exe beside vnote.exe in '${_vx_stage}'")
+if(TARGET vnote-cli)
+  if(NOT EXISTS "${_vx_stage}/vnote-cli.exe" OR IS_DIRECTORY "${_vx_stage}/vnote-cli.exe")
+    message(FATAL_ERROR "prune-package: missing vnote-cli.exe beside vnote.exe in '${_vx_stage}'")
+  endif()
 endif()
 
 message(STATUS "prune-package: pruning '${_vx_stage}'")
