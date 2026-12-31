@@ -13,9 +13,10 @@ add_qt_test(test_tododocument
     test_tododocument.cpp
     ${CMAKE_SOURCE_DIR}/src/core/tododocument.cpp
   LINKS
-    vxcore
+    cmark
   GUILESS
 )
+target_include_directories(test_tododocument PRIVATE ${CMAKE_SOURCE_DIR}/libs/vtextedit/src/include)
 
 add_qt_test(test_error
   SOURCES

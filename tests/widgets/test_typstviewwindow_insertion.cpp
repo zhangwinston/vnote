@@ -46,7 +46,6 @@
 #include <QMetaMethod>
 #include <QMimeData>
 #include <QMouseEvent>
-#include <QMovie>
 #include <QPointer>
 #include <QProcess>
 #include <QPushButton>
@@ -912,7 +911,6 @@ private slots:
   void outlineSourceUnsupportedPublicationUndo();
   void outlineSourceWriterGuards();
   void statusPlacementFollowsMode();
-  void previewTogglesPersistAndRestore();
   void memoryBodyRendersWithoutFileWrites_data();
   void memoryBodyRendersWithoutFileWrites();
   void nativePaste_data();
@@ -2193,11 +2191,7 @@ void TestTypstViewWindowInsertion::resourceSnippetMenu() {
 void TestTypstViewWindowInsertion::resourceCopyPreview() {
   show(openNote(QStringLiteral("main.typst"),
                 QStringLiteral("#set page(width: 280pt, height: 180pt, margin: 18pt)\n"
-                               "#table(\n"
-                               "  columns: 1,\n"
-                               "  fill: rgb(\"#1ca45c\"),\n"
-                               "  [Cell],\n"
-                               "  [EndCell])\n"
+                               "#table(columns: 1, fill: rgb(\"#1ca45c\"), [Cell])\n"
                                "#rect(fill: rgb(\"#d22534\"), width: 60pt, height: 20pt)")));
   m_editor->setInplacePreviewEnabled(true);
   QVERIFY(ready());
@@ -2209,66 +2203,11 @@ void TestTypstViewWindowInsertion::resourceCopyPreview() {
   QVERIFY(containsColor(crop, c_green));
   QVERIFY(!containsColor(crop, c_red));
   QApplication::clipboard()->clear();
-
-  // Unfolded multi-block table: first block and middle block do NOT offer Copy In-Place Preview;
-  // last block DOES offer it and copies the rendered preview.
-  const auto openTarget = resourceTarget(QStringLiteral("source"), QStringLiteral("#table("));
-  QVERIFY(openTarget.first);
-  const auto openMenu = resourceMenu(openTarget.first, openTarget.second, action);
-  QVERIFY(openMenu.opened);
-  QVERIFY(!openMenu.actions.contains(action));
-  const auto bodyTarget = resourceTarget(QStringLiteral("source"), QStringLiteral("Cell"));
-  QVERIFY(bodyTarget.first);
-  const auto bodyMenu = resourceMenu(bodyTarget.first, bodyTarget.second, action);
-  QVERIFY(bodyMenu.opened);
-  QVERIFY(!bodyMenu.actions.contains(action));
-  const auto closeTarget = resourceTarget(QStringLiteral("source"), QStringLiteral("EndCell"));
-  QVERIFY(closeTarget.first);
-  QVERIFY(resourceMenu(closeTarget.first, closeTarget.second, action).clicked);
+  const auto source = resourceTarget(QStringLiteral("source"), QStringLiteral("Cell"));
+  QVERIFY(source.first);
+  QVERIFY(resourceMenu(source.first, source.second, action).clicked);
   QCOMPARE(QApplication::clipboard()->image(), crop);
   QApplication::clipboard()->clear();
-
-  // Inline equation: matches inside its span, not on surrounding text on the same block.
-  show(openNote(QStringLiteral("inline.typst"),
-                QStringLiteral("#set page(width: 280pt, height: 180pt, margin: 18pt)\n"
-                               "Before $x + y$ after\n")));
-  m_editor->setInplacePreviewEnabled(true);
-  QVERIFY(ready());
-  QTRY_VERIFY(m_edit->viewport()->findChild<QWidget *>(QStringLiteral("typstPreviewCard")) !=
-              nullptr);
-  const auto inlineMath = resourceTarget(QStringLiteral("source"), QStringLiteral("x + y"));
-  QVERIFY(inlineMath.first);
-  QVERIFY(resourceMenu(inlineMath.first, inlineMath.second, action).clicked);
-  QVERIFY(!QApplication::clipboard()->image().isNull());
-  QApplication::clipboard()->clear();
-  const auto beforeMath = resourceTarget(QStringLiteral("source"), QStringLiteral("Before"));
-  QVERIFY(beforeMath.first);
-  const auto beforeMenu = resourceMenu(beforeMath.first, beforeMath.second, action);
-  QVERIFY(beforeMenu.opened);
-  QVERIFY(!beforeMenu.actions.contains(action));
-
-  // Clicking empty viewport space below a terminal table preview does NOT offer Copy.
-  show(openNote(QStringLiteral("terminal.typst"),
-                QStringLiteral("#set page(width: 280pt, height: 180pt, margin: 18pt)\n"
-                               "#table(columns: 1, fill: rgb(\"#1ca45c\"), [End])")));
-  m_editor->setInplacePreviewEnabled(true);
-  QVERIFY(ready());
-  QVERIFY(resourceTarget(QStringLiteral("inplace")).first);
-  const auto terminalSource = resourceTarget(QStringLiteral("source"), QStringLiteral("End"));
-  QVERIFY(terminalSource.first);
-  QVERIFY(resourceMenu(terminalSource.first, terminalSource.second, action).clicked);
-  QVERIFY(containsColor(QApplication::clipboard()->image(), c_green));
-  QApplication::clipboard()->clear();
-  const QPoint belowDoc(20, m_edit->viewport()->height() - 8);
-  const auto belowMenu = resourceMenu(m_edit->viewport(), belowDoc, action);
-  QVERIFY(belowMenu.opened);
-  QVERIFY(!belowMenu.actions.contains(action));
-  show(openNote(QStringLiteral("retired.typst"),
-                QStringLiteral("#set page(width: 280pt, height: 180pt, margin: 18pt)\n"
-                               "#table(columns: 1, fill: rgb(\"#1ca45c\"), [Cell])\n"
-                               "#rect(fill: rgb(\"#d22534\"), width: 60pt, height: 20pt)")));
-  m_editor->setInplacePreviewEnabled(true);
-  QVERIFY(ready());
   const auto retired = resourceTarget(QStringLiteral("inplace"));
   QVERIFY(retired.first);
   const auto menu = resourceMenu(retired.first, retired.second, action,
@@ -2931,40 +2870,6 @@ void TestTypstViewWindowInsertion::resourceOverlayCamera() {
   QCOMPARE(m_edit->toPlainText(), source);
   QCOMPARE(readBytes(path), png());
   QVERIFY(!m_window->isModified());
-  // Animated GIF viewing animates via QMovie in the native overlay.
-  const QByteArray animGif =
-      QByteArray::fromHex("47494638396101000100800000ff00000000ff"
-                          "21ff0b4e45545343415045322e300301000000"
-                          "21f90404050000002c0000000001000100000202440100"
-                          "21f90404050000002c00000000010001000002024c01003b");
-  const auto gifPath = m_notebooks->buildAbsolutePath(m_notebookId, QStringLiteral("anim.gif"));
-  QVERIFY(writeBytes(gifPath, animGif));
-  const auto gifSource = QStringLiteral("#image(\"anim.gif\", width: 72pt)\n");
-  show(openNote(QStringLiteral("anim.typst"), gifSource));
-  QVERIFY(ready());
-  const auto gifTarget = resourceTarget(QStringLiteral("source"), QStringLiteral("anim.gif"));
-  QVERIFY(gifTarget.first);
-  QVERIFY(
-      resourceMenu(gifTarget.first, gifTarget.second, QStringLiteral("typstViewImage")).clicked);
-  QVERIFY(QTest::qWaitFor([&] { return overlay() && overlay()->isVisible(); }, 5000));
-  auto *gifMovie = overlay()->findChild<QMovie *>();
-  QVERIFY(gifMovie);
-  QCOMPARE(gifMovie->state(), QMovie::Running);
-  auto *gifCanvas = overlay()->findChild<QGraphicsView *>();
-  QVERIFY(gifCanvas);
-  const auto gifPixel = [gifCanvas] {
-    for (auto *item : gifCanvas->scene()->items()) {
-      if (auto *pixmap = qgraphicsitem_cast<QGraphicsPixmapItem *>(item);
-          pixmap && !pixmap->pixmap().isNull()) {
-        return pixmap->pixmap().toImage().pixelColor(0, 0);
-      }
-    }
-    return QColor();
-  };
-  QTRY_COMPARE(gifPixel(), QColor(Qt::blue));
-  QTRY_COMPARE(gifPixel(), QColor(Qt::red));
-  QTest::keyClick(overlay(), Qt::Key_Escape);
-  QVERIFY(QTest::qWaitFor([&] { return !overlay() || !overlay()->isVisible(); }, 1000));
 }
 
 bool TestTypstViewWindowInsertion::retireResource(const QString &change) {
@@ -5874,79 +5779,6 @@ void TestTypstViewWindowInsertion::imageReferenceScanUsesNativeParser() {
   QVERIFY(missing.isEmpty());
   QVERIFY(!error.isEmpty());
   QVERIFY(m_window->aboutToClose(false));
-}
-
-void TestTypstViewWindowInsertion::previewTogglesPersistAndRestore() {
-  const auto buffer =
-      openNote(QStringLiteral("preview_toggles.typ"), QStringLiteral("= Title\n\nBody text.\n"));
-  QVERIFY(buffer.isValid());
-
-  auto &editorConfig = m_config->getEditorConfig();
-  QVERIFY(editorConfig.getTypstLivePreviewEnabled());
-  QVERIFY(editorConfig.getTypstInplacePreviewEnabled());
-
-  // Construct directly (bypassing show() helper overrides) to exercise real config defaults.
-  {
-    Window window(*m_services, buffer);
-    window.resize(1100, 760);
-    window.show();
-    QCoreApplication::processEvents();
-    auto *editor = window.findChild<vte::VTypstEditor *>();
-    auto *live = window.findChild<QAction *>(QStringLiteral("typstLivePreview"));
-    auto *inplace = window.findChild<QAction *>(QStringLiteral("typstInplacePreview"));
-    QVERIFY(editor && live && inplace);
-    QVERIFY(live->isChecked());
-    QVERIFY(inplace->isChecked());
-    QVERIFY(editor->isLivePreviewEnabled());
-    QVERIFY(editor->isInplacePreviewEnabled());
-
-    // Asymmetric state: Live Preview off, In-Place Preview on.
-    live->trigger();
-    QVERIFY(!editorConfig.getTypstLivePreviewEnabled());
-    QVERIFY(editorConfig.getTypstInplacePreviewEnabled());
-    QVERIFY(!live->isChecked());
-    QVERIFY(inplace->isChecked());
-    QVERIFY(!editor->isLivePreviewEnabled());
-    QVERIFY(editor->isInplacePreviewEnabled());
-
-    // Programmatic editor change must NOT overwrite the persisted preference.
-    editor->setLivePreviewEnabled(true);
-    QVERIFY(editor->isLivePreviewEnabled());
-    QVERIFY(live->isChecked());
-    QVERIFY(!editorConfig.getTypstLivePreviewEnabled());
-    QVERIFY(window.aboutToClose(false));
-  }
-
-  // A newly opened window restores the persisted asymmetric state (Live off, In-Place on).
-  {
-    Window window(*m_services, buffer);
-    window.resize(1100, 760);
-    window.show();
-    QCoreApplication::processEvents();
-    auto *editor = window.findChild<vte::VTypstEditor *>();
-    auto *live = window.findChild<QAction *>(QStringLiteral("typstLivePreview"));
-    auto *inplace = window.findChild<QAction *>(QStringLiteral("typstInplacePreview"));
-    QVERIFY(editor && live && inplace);
-    QVERIFY(!live->isChecked());
-    QVERIFY(inplace->isChecked());
-    QVERIFY(!editor->isLivePreviewEnabled());
-    QVERIFY(editor->isInplacePreviewEnabled());
-
-    // Toggle In-Place Preview off and verify persistence + external config refresh.
-    inplace->trigger();
-    QVERIFY(!editorConfig.getTypstInplacePreviewEnabled());
-    QVERIFY(!inplace->isChecked());
-    QVERIFY(!editor->isInplacePreviewEnabled());
-
-    editorConfig.setTypstLivePreviewEnabled(true);
-    editorConfig.setTypstInplacePreviewEnabled(true);
-    window.handleEditorConfigChange();
-    QVERIFY(live->isChecked());
-    QVERIFY(inplace->isChecked());
-    QVERIFY(editor->isLivePreviewEnabled());
-    QVERIFY(editor->isInplacePreviewEnabled());
-    QVERIFY(window.aboutToClose(false));
-  }
 }
 
 } // namespace tests

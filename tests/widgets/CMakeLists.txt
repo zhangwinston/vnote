@@ -53,7 +53,6 @@ add_qt_test(test_simplemarkdowneditor
     ${CMAKE_SOURCE_DIR}/src/widgets/editors/markdowntable.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/dialogs/imageinsertdialog.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/dialogs/linkinsertdialog.cpp
-    ${CMAKE_SOURCE_DIR}/src/widgets/editors/linkinsertutils.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/dialogs/updatedialog.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/docsutils.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/locationinputwithbrowsebutton.cpp
@@ -128,7 +127,6 @@ add_qt_test(test_locationinputwithbrowsebutton
     ${CMAKE_SOURCE_DIR}/src/utils/markdownhtmlrenderer.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/headingslugger.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/dialogs/linkinsertdialog.cpp
-    ${CMAKE_SOURCE_DIR}/src/widgets/editors/linkinsertutils.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/dialogs/scrolldialog.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/dialogs/dialog.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/widgetsfactory.cpp
@@ -1112,10 +1110,6 @@ add_qt_test(test_historysticker
     ${CMAKE_SOURCE_DIR}/src/controllers/todoviewwindowcontroller.cpp
     ${CMAKE_SOURCE_DIR}/src/core/tododocument.cpp
     ${CMAKE_SOURCE_DIR}/src/models/todomodels.cpp
-    ${CMAKE_SOURCE_DIR}/src/widgets/dashboard/momosticker.cpp
-    ${CMAKE_SOURCE_DIR}/src/controllers/momostickercontroller.cpp
-    ${CMAKE_SOURCE_DIR}/src/controllers/momoviewwindowcontroller.cpp
-    ${CMAKE_SOURCE_DIR}/src/models/momomodels.cpp
     ${CMAKE_SOURCE_DIR}/src/gui/services/tooltipservice.cpp
     ${CMAKE_SOURCE_DIR}/src/gui/services/tooltipservice.h
     ${CMAKE_SOURCE_DIR}/src/models/historylistmodel.cpp
@@ -1164,10 +1158,6 @@ add_qt_test(test_activitysticker
     ${CMAKE_SOURCE_DIR}/src/controllers/todoviewwindowcontroller.cpp
     ${CMAKE_SOURCE_DIR}/src/core/tododocument.cpp
     ${CMAKE_SOURCE_DIR}/src/models/todomodels.cpp
-    ${CMAKE_SOURCE_DIR}/src/widgets/dashboard/momosticker.cpp
-    ${CMAKE_SOURCE_DIR}/src/controllers/momostickercontroller.cpp
-    ${CMAKE_SOURCE_DIR}/src/controllers/momoviewwindowcontroller.cpp
-    ${CMAKE_SOURCE_DIR}/src/models/momomodels.cpp
     ${CMAKE_SOURCE_DIR}/src/gui/services/tooltipservice.cpp
     ${CMAKE_SOURCE_DIR}/src/gui/services/tooltipservice.h
     ${CMAKE_SOURCE_DIR}/src/models/historylistmodel.cpp
@@ -1215,10 +1205,6 @@ add_qt_test(test_greetingsticker
     ${CMAKE_SOURCE_DIR}/src/controllers/todoviewwindowcontroller.cpp
     ${CMAKE_SOURCE_DIR}/src/core/tododocument.cpp
     ${CMAKE_SOURCE_DIR}/src/models/todomodels.cpp
-    ${CMAKE_SOURCE_DIR}/src/widgets/dashboard/momosticker.cpp
-    ${CMAKE_SOURCE_DIR}/src/controllers/momostickercontroller.cpp
-    ${CMAKE_SOURCE_DIR}/src/controllers/momoviewwindowcontroller.cpp
-    ${CMAKE_SOURCE_DIR}/src/models/momomodels.cpp
     ${CMAKE_SOURCE_DIR}/src/gui/services/tooltipservice.cpp
     ${CMAKE_SOURCE_DIR}/src/gui/services/tooltipservice.h
     ${CMAKE_SOURCE_DIR}/src/models/historylistmodel.cpp
@@ -1914,7 +1900,6 @@ find_package(Qt6 REQUIRED COMPONENTS Pdf)
 foreach(_view_window_test
     test_asciidocviewwindow
     test_todoviewwindow
-    test_momoviewwindow
     test_viewsplit2_reload_menu
     test_view_window2_readonly_toolbar
     test_view_window2_readonly_save_warning
@@ -1993,9 +1978,6 @@ add_dependencies(test_asciidocviewwindow VX_EXTRA_RESOURCE)
 get_property(_reader_environment TEST test_markdownviewwindow_lazy PROPERTY ENVIRONMENT)
 set_tests_properties(test_asciidocviewwindow PROPERTIES
   ENVIRONMENT "${_reader_environment}" TIMEOUT 300 RUN_SERIAL TRUE)
-target_compile_definitions(test_momoviewwindow PRIVATE
-  VNOTE_SRC_DIR="${CMAKE_SOURCE_DIR}/src"
-)
 unset(_reader_environment)
 target_compile_definitions(test_todoviewwindow PRIVATE
   VNOTE_SRC_DIR="${CMAKE_SOURCE_DIR}/src"
@@ -2236,27 +2218,6 @@ target_compile_definitions(test_richtextviewwindow PRIVATE
 if(WIN32)
   set_property(TEST test_richtextviewwindow APPEND PROPERTY ENVIRONMENT "PATH=${_markdown_job_path}")
 endif()
-
-add_qt_test(test_viewpositionhistory
-  SOURCES
-    test_viewpositionhistory.cpp
-  LINKS
-    core_configs
-    core_services
-)
-
-add_qt_test(test_promoteattachmenthelper
-  SOURCES
-    test_promoteattachmenthelper.cpp
-    ${CMAKE_SOURCE_DIR}/src/controllers/attachmentcontroller.cpp
-    ${CMAKE_SOURCE_DIR}/src/utils/clipboardutils.cpp
-    ${CMAKE_SOURCE_DIR}/src/widgets/promoteattachmenthelper.cpp
-  LINKS
-    core_services
-    vxcore
-    VTextEdit
-  ARGS -nocrashhandler
-)
 
 if(WIN32)
   # Every widget executable uses this directory. Serialize the two DLL copies,

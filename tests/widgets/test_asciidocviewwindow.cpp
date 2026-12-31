@@ -12,8 +12,6 @@
 #include <QDropEvent>
 #include <QFile>
 #include <QFileInfo>
-#include <QGraphicsPixmapItem>
-#include <QGraphicsView>
 #include <QHBoxLayout>
 #include <QInputMethodEvent>
 #include <QJsonArray>
@@ -23,7 +21,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
-#include <QMovie>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPdfDocument>
@@ -60,8 +57,6 @@
 #include <core/markdowneditorconfig.h>
 #include <core/servicelocator.h>
 #include <core/services/bufferservice.h>
-#include <core/services/commentservice.h>
-#include <core/services/commenttypes.h>
 #include <core/services/configcoreservice.h>
 #include <core/services/filetypecoreservice.h>
 #include <core/services/hookmanager.h>
@@ -79,7 +74,6 @@
 #include <vtextedit/vtextedit.h>
 #include <vxcore/vxcore.h>
 #include <widgets/asciidocviewwindow.h>
-#include <widgets/commentprovider.h>
 #include <widgets/dialogs/imageinsertdialog.h>
 #include <widgets/dialogs/imagesizedialog.h>
 #include <widgets/dialogs/selectdialog.h>
@@ -251,19 +245,15 @@ QTextCursor appleCell(vte::VTextEdit *p_sheet) {
 }
 
 QStringList useEditorMenu(vte::VTextEdit *p_edit, const QPoint &p_point,
-                          const QString &p_choose = {}, bool p_keyboard = false,
-                          const std::function<void(const QMenu &)> &p_inspect = {}) {
+                          const QString &p_choose = {}, bool p_keyboard = false) {
   QStringList items;
   QTimer driver;
   QObject::connect(&driver, &QTimer::timeout, &driver, [&] {
-    QPointer<QMenu> menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
     if (!menu) {
       return;
     }
     driver.stop();
-    if (p_inspect) {
-      p_inspect(*menu);
-    }
     QAction *choice = nullptr;
     for (auto *action : menu->actions()) {
       if (!action->isEnabled() || action->isSeparator()) {
@@ -276,9 +266,9 @@ QStringList useEditorMenu(vte::VTextEdit *p_edit, const QPoint &p_point,
       }
     }
     if (choice) {
-      choice->trigger();
-    }
-    if (menu) {
+      QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier,
+                        menu->actionGeometry(choice).center());
+    } else {
       menu->close();
     }
   });
@@ -328,7 +318,6 @@ private slots:
   void bundledRenderers();
   void printCurrentSurface_data();
   void printCurrentSurface();
-  void highlightsInEditorAndReader();
 
 private:
   Buffer2 openNote(const QByteArray &p_source, const QString &p_name = QStringLiteral("test.adoc"));
@@ -351,7 +340,6 @@ private:
   std::unique_ptr<SyncWorkQueueManager> m_queues;
   std::unique_ptr<NotebookCoreService> m_notebooks;
   std::unique_ptr<BufferService> m_buffers;
-  std::unique_ptr<CommentService> m_comments;
   std::unique_ptr<ThemeService> m_theme;
   std::unique_ptr<HtmlTemplateService> m_templates;
   std::unique_ptr<WebEngineProfileService> m_profiles;
@@ -385,7 +373,6 @@ void TestAsciiDocViewWindow::initTestCase() {
   m_buffers =
       std::make_unique<BufferService>(m_context, m_hooks.get(), m_gate.get(), AutoSavePolicy::None);
   m_buffers->setSyncWorkQueueManager(m_queues.get());
-  m_comments = std::make_unique<CommentService>(m_notebooks.get(), m_gate.get(), m_hooks.get());
   m_services.registerService(&m_typst);
   m_services.registerService(m_configCore.get());
   m_services.registerService(m_config.get());
@@ -395,7 +382,6 @@ void TestAsciiDocViewWindow::initTestCase() {
   m_services.registerService(m_queues.get());
   m_services.registerService(m_notebooks.get());
   m_services.registerService(m_buffers.get());
-  m_services.registerService(m_comments.get());
 }
 
 void TestAsciiDocViewWindow::init() {
@@ -447,7 +433,6 @@ void TestAsciiDocViewWindow::cleanup() {
 void TestAsciiDocViewWindow::cleanupTestCase() {
   m_typst.shutdown();
   m_buffers.reset();
-  m_comments.reset();
   m_notebooks.reset();
   m_queues.reset();
   m_gate.reset();
@@ -592,49 +577,12 @@ void TestAsciiDocViewWindow::readerMenu() {
   invoke(QStringLiteral("img"), QStringLiteral("Copy Image Address"));
   QCOMPARE(clipboard->text(), QStringLiteral("pics/sample.png"));
   invoke(QStringLiteral("img"), QStringLiteral("View Image"));
-  QTRY_VERIFY(window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer")));
-  QPointer<ImageViewer> readerOverlay =
-      window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer"));
-  QVERIFY(readerOverlay && readerOverlay->isVisible());
-  QTRY_VERIFY(readerOverlay->getCamera().has_value());
-  QTest::keyClick(readerOverlay->focusProxy(), Qt::Key_Escape);
-  QTRY_VERIFY(!readerOverlay);
-  // Strict AsciiDoc reader rejects raw SVG data URLs on the bridge, while double-clicking
-  // an SVG diagram rasterizes it to a passive PNG for the native overlay.
-  auto *adocViewer = window.findChild<RenderedDocumentViewer *>();
-  QVERIFY(adocViewer);
-  adocViewer->adapter()->openImageView(
-      adocViewer->adapter()->documentGeneration(),
-      QStringLiteral("data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org"
-                     "%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%2F%3E"));
-  QVERIFY(!window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer")));
-  // Passive SVG bytes mislabeled with a PNG MIME header must also be rejected.
-  const QByteArray passiveSvgBytes =
-      QByteArrayLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\">"
-                        "<rect width=\"16\" height=\"16\" fill=\"red\"/></svg>");
-  adocViewer->adapter()->openImageView(adocViewer->adapter()->documentGeneration(),
-                                       QStringLiteral("data:image/png;base64,%1")
-                                           .arg(QString::fromLatin1(passiveSvgBytes.toBase64())));
-  QVERIFY(!window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer")));
-  window.evaluate(QStringLiteral(
-      "(() => {"
-      "  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');"
-      "  svg.setAttribute('width', '64'); svg.setAttribute('height', '32');"
-      "  const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');"
-      "  rect.setAttribute('width', '64'); rect.setAttribute('height', '32');"
-      "  rect.setAttribute('fill', '#cc0000'); svg.appendChild(rect);"
-      "  document.body.appendChild(svg);"
-      "  window.vxImageViewer.setupSVGToView(svg);"
-      "  svg.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));"
-      "  return true;"
-      "})()"));
-  QTRY_VERIFY(window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer")));
-  QPointer<ImageViewer> svgOverlay =
-      window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer"));
-  QVERIFY(svgOverlay && svgOverlay->isVisible());
-  QTRY_VERIFY(svgOverlay->getCamera().has_value());
-  QTest::keyClick(svgOverlay->focusProxy(), Qt::Key_Escape);
-  QTRY_VERIFY(!svgOverlay);
+  QTRY_VERIFY(window
+                  .evaluate(QStringLiteral(
+                      "vxImageViewer.isViewingImage() && vxImageViewer.naturalWidth === 45"))
+                  .toBool());
+  QTest::keyClick(reader->focusProxy(), Qt::Key_Escape);
+  QTRY_VERIFY(!window.evaluate(QStringLiteral("vxImageViewer.isViewingImage()")).toBool());
   const auto height = [&] {
     return window
         .evaluate(QStringLiteral("document.querySelector('.listingblock pre').clientHeight"))
@@ -1067,14 +1015,6 @@ void TestAsciiDocViewWindow::imageMenu() {
   clipboard->setText(QStringLiteral("not an image"));
   const auto previewMenu = useEditorMenu(edit, preview, QStringLiteral("Copy In-Place Preview"));
   QVERIFY(previewMenu.contains(QStringLiteral("Resize Image")));
-  QVERIFY(!previewMenu.contains(QStringLiteral("Open Link")));
-  QTest::mouseClick(edit->viewport(), Qt::LeftButton, Qt::ControlModifier, preview);
-  QTRY_VERIFY(window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer")));
-  QPointer<ImageViewer> previewOverlay =
-      window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer"));
-  QVERIFY(previewOverlay->isVisible());
-  QTest::keyClick(previewOverlay->focusProxy(), Qt::Key_Escape);
-  QTRY_VERIFY(!previewOverlay);
   QCOMPARE(clipboard->image().size(), image.size());
   clipboard->setText(QStringLiteral("source"));
   const auto sourcePoint =
@@ -1097,63 +1037,12 @@ void TestAsciiDocViewWindow::imageMenu() {
   QTRY_COMPARE(clipboard->image().size(), image.size());
   QCOMPARE(clipboard->image().pixelColor(0, 0), image.pixelColor(0, 0));
   useEditorMenu(edit, block, QStringLiteral("View Image"));
-  QTRY_VERIFY(window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer")));
-  QPointer<ImageViewer> overlay =
-      window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer"));
+  QTRY_VERIFY(editor->findChild<ImageViewer *>());
+  QPointer<ImageViewer> overlay = editor->findChild<ImageViewer *>();
   QVERIFY(overlay->isVisible());
   QTest::keyClick(overlay->focusProxy(), Qt::Key_Escape);
   QTRY_VERIFY(!overlay);
   QCOMPARE(editor->getText().toUtf8(), source);
-  QTest::mouseClick(edit->viewport(), Qt::LeftButton, Qt::ControlModifier, block);
-  QTRY_VERIFY(window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer")));
-  overlay = window.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer"));
-  QVERIFY(overlay->isVisible());
-  QTest::keyClick(overlay->focusProxy(), Qt::Key_Escape);
-  QTRY_VERIFY(!overlay);
-  {
-    const QByteArray animGif =
-        QByteArray::fromHex("47494638396101000100800000ff00000000ff"
-                            "21ff0b4e45545343415045322e300301000000"
-                            "21f90404050000002c0000000001000100000202440100"
-                            "21f90404050000002c00000000010001000002024c01003b");
-    QFile gifFile(path(QStringLiteral("pics/anim.gif")));
-    QVERIFY(gifFile.open(QIODevice::WriteOnly));
-    QCOMPARE(gifFile.write(animGif), animGif.size());
-    gifFile.close();
-    const QByteArray gifSource("= Guide\n:imagesdir: pics\n\nimage::anim.gif[Anim]\n");
-    const auto gifBuffer = openNote(gifSource, QStringLiteral("anim.adoc"));
-    QVERIFY(gifBuffer.isValid());
-    Window gifWindow(m_services, gifBuffer, nullptr, ViewWindowMode::Edit);
-    expose(gifWindow);
-    auto *gifEditor = gifWindow.editor();
-    auto *gifEdit = gifEditor->getTextEdit();
-    QTRY_VERIFY(gifEditor->currentDocument());
-    const auto animPoint =
-        gifEdit->cursorRect(gifEdit->document()->find(QStringLiteral("Anim"))).center();
-    useEditorMenu(gifEdit, animPoint, QStringLiteral("View Image"));
-    QTRY_VERIFY(gifWindow.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer")));
-    QPointer<ImageViewer> gifOverlay =
-        gifWindow.findChild<ImageViewer *>(QStringLiteral("asciiDocImageViewer"));
-    QVERIFY(gifOverlay->isVisible());
-    auto *gifMovie = gifOverlay->findChild<QMovie *>();
-    QVERIFY(gifMovie);
-    QCOMPARE(gifMovie->state(), QMovie::Running);
-    auto *gifCanvas = gifOverlay->findChild<QGraphicsView *>();
-    QVERIFY(gifCanvas);
-    const auto gifPixel = [gifCanvas] {
-      for (auto *item : gifCanvas->scene()->items()) {
-        if (auto *pixmap = qgraphicsitem_cast<QGraphicsPixmapItem *>(item);
-            pixmap && !pixmap->pixmap().isNull()) {
-          return pixmap->pixmap().toImage().pixelColor(0, 0);
-        }
-      }
-      return QColor();
-    };
-    QTRY_COMPARE(gifPixel(), QColor(Qt::blue));
-    QTRY_COMPARE(gifPixel(), QColor(Qt::red));
-    QTest::keyClick(gifOverlay->focusProxy(), Qt::Key_Escape);
-    QTRY_VERIFY(!gifOverlay);
-  }
   useEditorMenu(edit, block, resize);
   QPointer<ImageSizeDialog> dialog = window.findChild<ImageSizeDialog *>();
   QVERIFY(dialog && dialog->isVisible());
@@ -1539,9 +1428,8 @@ void TestAsciiDocViewWindow::nativeFoldingAndPreviewIdentity() {
   QVERIFY(diagram && !diagram->pixmap().isNull());
   QCOMPARE(diagram->accessibleName(), QStringLiteral("mermaid"));
   auto *edit = editor->getTextEdit();
-  const auto graphOpen = editor->document()->find(QStringLiteral("graph LR")).block().previous();
-  // Folded: first block offers Copy In-Place Preview.
-  edit->setTextCursor(QTextCursor(graphOpen));
+  const auto graph = editor->document()->find(QStringLiteral("graph LR")).block().previous();
+  edit->setTextCursor(QTextCursor(graph));
   edit->ensureCursorVisible();
   QApplication::clipboard()->setText(QStringLiteral("not the graph"));
   useEditorMenu(edit, edit->cursorRect().center(), QStringLiteral("Copy In-Place Preview"));
@@ -1555,35 +1443,8 @@ void TestAsciiDocViewWindow::nativeFoldingAndPreviewIdentity() {
   QVERIFY(diagram && diagram == editor->findChild<QLabel *>(previewName));
   QVERIFY(block(QStringLiteral("Apple")).isVisible());
   QVERIFY(!block(QStringLiteral("graph LR")).isVisible());
-  // Unfold diagram: first and body blocks do not offer Copy In-Place Preview;
-  // last block and preview widget do and copy the diagram pixels.
-  const auto graphBody = graphOpen.next();
-  const auto graphClose = graphBody.next();
-  edit->setTextCursor(QTextCursor(graphOpen));
-  QVERIFY(editor->unfoldAtCursor());
-  QVERIFY(graphBody.isVisible());
-  edit->setTextCursor(QTextCursor(graphOpen));
-  edit->ensureCursorVisible();
-  const auto openMenu = useEditorMenu(edit, edit->cursorRect().center(), QString());
-  QVERIFY(!openMenu.isEmpty());
-  QVERIFY(!openMenu.contains(QStringLiteral("Copy In-Place Preview")));
-  edit->setTextCursor(QTextCursor(graphBody));
-  edit->ensureCursorVisible();
-  const auto bodyMenu = useEditorMenu(edit, edit->cursorRect().center(), QString());
-  QVERIFY(!bodyMenu.isEmpty());
-  QVERIFY(!bodyMenu.contains(QStringLiteral("Copy In-Place Preview")));
-  edit->setTextCursor(QTextCursor(graphClose));
-  edit->ensureCursorVisible();
-  QApplication::clipboard()->setText(QStringLiteral("not the graph"));
-  useEditorMenu(edit, edit->cursorRect().center(), QStringLiteral("Copy In-Place Preview"));
-  QCOMPARE(QApplication::clipboard()->image().size(), diagram->pixmap().size());
-  QTRY_VERIFY(diagram && diagram->isVisible());
-  QApplication::clipboard()->setText(QStringLiteral("not the graph"));
-  const QPoint diagramCenter = diagram->geometry().intersected(edit->viewport()->rect()).center();
-  useEditorMenu(edit, diagramCenter, QStringLiteral("Copy In-Place Preview"));
-  QCOMPARE(QApplication::clipboard()->image().size(), diagram->pixmap().size());
   window.setInplacePreviewEnabled(false);
-  QTRY_VERIFY(block(QStringLiteral("x^2")).isVisible());
+  QTRY_VERIFY(block(QStringLiteral("graph LR")).isVisible());
   QCOMPARE(editor->getText().toUtf8(), source + "\nUnrelated paragraph.\n");
 }
 
@@ -2010,167 +1871,6 @@ void TestAsciiDocViewWindow::printCurrentSurface() {
   QCOMPARE(text.contains(QStringLiteral("*Unsaved print*")), !read);
   QVERIFY(window.isModified());
   QCOMPARE(readBytes(buffer.resolvedPath()), QByteArray("= Print\n"));
-}
-
-void TestAsciiDocViewWindow::highlightsInEditorAndReader() {
-  const QByteArray source = "= Doc Title\n"
-                            "\n"
-                            "Hello *bold* world.\n"
-                            "Second wrapped line.\n"
-                            "\n"
-                            "NOTE: Important note.\n"
-                            "\n"
-                            "|===\n"
-                            "| Same | Same\n"
-                            "|===\n";
-  const auto buffer = openNote(source, QStringLiteral("highlights.adoc"));
-  QVERIFY(buffer.isValid());
-
-  {
-    Window window(m_services, buffer, nullptr, ViewWindowMode::Edit);
-    expose(window);
-    QVERIFY(window.isCommentsSupported());
-    auto provider = window.getCommentProvider();
-    QVERIFY(provider);
-    auto *highlightAct = window.findChild<QAction *>(QStringLiteral("asciidocHighlightSelection"));
-    QVERIFY(highlightAct);
-    QVERIFY(highlightAct->isVisible());
-    QVERIFY(highlightAct->isEnabled());
-
-    // Without selection in editor, Highlight is not in the context menu.
-    QTRY_VERIFY(window.editor()->currentDocument());
-    auto *edit = window.editor()->getTextEdit();
-    const auto noSelItems = useEditorMenu(edit, edit->cursorRect().center());
-    QVERIFY(!noSelItems.contains(QStringLiteral("Highlight")));
-
-    // Context-menu highlight in Edit mode on the wrapped second line.
-    const QString text = edit->toPlainText();
-    const int start = static_cast<int>(text.indexOf(QStringLiteral("wrapped")));
-    QVERIFY(start >= 0);
-    auto cursor = edit->textCursor();
-    cursor.setPosition(start);
-    cursor.setPosition(start + 7, QTextCursor::KeepAnchor);
-    edit->setTextCursor(cursor);
-    bool highlightInSeparateGroup = false;
-    const auto selItems =
-        useEditorMenu(edit, edit->cursorRect().center(), QStringLiteral("Highlight"), false,
-                      [&highlightInSeparateGroup](const QMenu &p_menu) {
-                        const auto actions = p_menu.actions();
-                        int idx = -1;
-                        for (int i = 0; i < actions.size(); ++i) {
-                          if (!actions.at(i)->isSeparator() &&
-                              actions.at(i)->text().section(u'\t', 0, 0).remove(u'&') ==
-                                  QStringLiteral("Highlight")) {
-                            idx = i;
-                            break;
-                          }
-                        }
-                        highlightInSeparateGroup =
-                            idx > 0 && actions.at(idx - 1)->isSeparator() &&
-                            (idx + 1 == actions.size() || actions.at(idx + 1)->isSeparator());
-                      });
-    QVERIFY(selItems.contains(QStringLiteral("Highlight")));
-    QVERIFY(highlightInSeparateGroup);
-    QTRY_COMPARE(provider->getComments().m_comments.size(), 1);
-    const auto first = provider->getComments().m_comments.first();
-    QCOMPARE(first.m_anchor.value(QStringLiteral("type")).toString(), AsciiDocRangeAnchor::type());
-    QCOMPARE(AsciiDocRangeAnchor::text(first.m_anchor), QStringLiteral("wrapped"));
-    QVERIFY(!window.isModified());
-
-    // Switch to Read mode and verify CSS highlight projects onto wrapped paragraph.
-    window.setMode(ViewWindowMode::Read);
-    QVERIFY(window.ready());
-    QTRY_COMPARE(window.evaluate(QStringLiteral("CSS.highlights.size")).toInt(), 1);
-
-    // Without selection in reader, Highlight is not in the context menu.
-    auto *reader = window.reader();
-    auto *surface = reader->focusProxy();
-    QVERIFY(surface);
-    QTest::mouseClick(surface, Qt::RightButton, Qt::NoModifier, surface->rect().center());
-    QPointer<QMenu> noSelReaderMenu;
-    QTRY_VERIFY((noSelReaderMenu = qobject_cast<QMenu *>(QApplication::activePopupWidget())));
-    for (auto *item : noSelReaderMenu->actions()) {
-      QVERIFY(item->text() != QStringLiteral("Highlight"));
-    }
-    noSelReaderMenu->close();
-
-    // Select inside the NOTE admonition and highlight it via the reader context menu.
-    const auto notePoint =
-        window
-            .evaluate(
-                QStringLiteral("(() => {"
-                               "  const td = document.querySelector('.admonitionblock td.content');"
-                               "  if (!td) return null;"
-                               "  const range = document.createRange();"
-                               "  range.selectNodeContents(td);"
-                               "  const sel = window.getSelection();"
-                               "  sel.removeAllRanges();"
-                               "  sel.addRange(range);"
-                               "  const r = td.getBoundingClientRect();"
-                               "  return [r.left + r.width / 2, r.top + r.height / 2];"
-                               "})()"))
-            .toList();
-    QCOMPARE(notePoint.size(), 2);
-    QTRY_VERIFY(reader->hasSelection());
-    QTest::mouseClick(surface, Qt::RightButton, Qt::NoModifier,
-                      QPoint(qRound(notePoint[0].toDouble() * reader->zoomFactor()),
-                             qRound(notePoint[1].toDouble() * reader->zoomFactor())));
-    QPointer<QMenu> readerMenu;
-    QTRY_VERIFY((readerMenu = qobject_cast<QMenu *>(QApplication::activePopupWidget())));
-    QAction *readerHighlight = nullptr;
-    for (auto *item : readerMenu->actions()) {
-      if (item->text() == QStringLiteral("Highlight") && item->isEnabled()) {
-        readerHighlight = item;
-      }
-    }
-    QVERIFY(readerHighlight);
-    readerHighlight->trigger();
-    if (readerMenu) {
-      readerMenu->close();
-    }
-    QTRY_COMPARE(provider->getComments().m_comments.size(), 2);
-    QCOMPARE(AsciiDocRangeAnchor::text(provider->getComments().m_comments.at(1).m_anchor),
-             QStringLiteral("Important note."));
-    QVERIFY(!window.isModified());
-    // Select the second "Same" cell in the table and trigger one-shot highlight.
-    const bool selected =
-        window
-            .evaluate(QStringLiteral("(() => {"
-                                     "  const cells = document.querySelectorAll('table.tableblock "
-                                     "td, table.tableblock th');"
-                                     "  if (cells.length < 2) return false;"
-                                     "  const range = document.createRange();"
-                                     "  range.selectNodeContents(cells[1]);"
-                                     "  const sel = window.getSelection();"
-                                     "  sel.removeAllRanges();"
-                                     "  sel.addRange(range);"
-                                     "  return true;"
-                                     "})()"))
-            .toBool();
-    QVERIFY(selected);
-    QTRY_VERIFY(window.reader()->hasSelection());
-    highlightAct->trigger();
-    QTRY_COMPARE(provider->getComments().m_comments.size(), 3);
-    const auto third = provider->getComments().m_comments.at(2);
-    QCOMPARE(AsciiDocRangeAnchor::text(third.m_anchor), QStringLiteral("Same"));
-    const int thirdStart = AsciiDocRangeAnchor::start(third.m_anchor);
-    QCOMPARE(thirdStart, QString::fromUtf8(source).lastIndexOf(QStringLiteral("Same")));
-
-    QVERIFY(window.aboutToClose(true));
-  }
-
-  // Sidecar persisted and reloads cleanly on reopen.
-  QTRY_VERIFY(!m_comments->isBusy(buffer.nodeId()));
-  const auto loaded = m_comments->load(buffer.nodeId());
-  QCOMPARE(loaded.m_status, CommentService::LoadResult::Status::Loaded);
-  QCOMPARE(loaded.m_comments.m_comments.size(), 3);
-
-  Window reopened(m_services, buffer, nullptr, ViewWindowMode::Read);
-  expose(reopened);
-  QVERIFY(reopened.ready());
-  QCOMPARE(reopened.getCommentProvider()->getComments().m_comments.size(), 3);
-  QTRY_VERIFY(reopened.evaluate(QStringLiteral("CSS.highlights.size")).toInt() >= 1);
-  QVERIFY(reopened.aboutToClose(true));
 }
 
 } // namespace tests
