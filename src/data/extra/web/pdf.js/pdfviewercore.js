@@ -530,7 +530,7 @@ class PdfViewerCore extends VXCore {
         // a cancelled replay so native capture resumes at the user's location.
         this.applyingReplay = true;
         try {
-            if (!this.viewerInteracted || p_state.interactive) {
+            if (!this.viewerInteracted) {
                 const page = Math.max(1, Math.min(this.viewerApp.pagesCount, p_state.page));
                 viewer.pagesRotation = p_state.rotation;
                 viewer.scrollMode = p_state.scrollMode;
@@ -719,17 +719,6 @@ class PdfViewerCore extends VXCore {
         }
         this.viewerInteracted = true;
         return this.viewerDispatch('pagenumberchanged', { value: String(page) });
-    }
-
-    scroll(p_up) {
-        var viewer = this.viewerApp && this.viewerApp.pdfViewer;
-        var container = viewer && viewer.container;
-        if (!container) {
-            return false;
-        }
-        this.viewerInteracted = true;
-        container.scrollTop += p_up ? -100 : 100;
-        return true;
     }
 
     // 'auto' | 'page-actual' | 'page-fit' | 'page-width' | a numeric string.

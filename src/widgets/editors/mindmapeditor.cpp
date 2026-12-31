@@ -48,7 +48,6 @@
 #include <widgets/dialogs/imagesizedialog.h>
 #include <widgets/dialogs/linkinsertdialog.h>
 #include <widgets/dialogs/selectdialog.h>
-#include <widgets/editors/linkinsertutils.h>
 #include <widgets/imageviewer.h>
 #include <widgets/plaintextedit.h>
 #include <widgets/viewwindow2.h>
@@ -164,7 +163,6 @@ private:
 m3::qt::EditorConfig editorConfig(ServiceLocator &p_services, const Buffer2 &p_buffer) {
   m3::qt::EditorConfig config;
   config.separateNodePropertiesPanel = true;
-  config.shortcuts = MindMapShortcut::defaultShortcuts();
   if (auto *manager = p_services.get<ConfigMgr2>()) {
     const auto &settings = manager->getEditorConfig().getMindMapEditorConfig();
     config.style = {settings.getFontFamily(), settings.getFontPointSize()};
@@ -190,9 +188,6 @@ m3::qt::EditorConfig editorConfig(ServiceLocator &p_services, const Buffer2 &p_b
   config.shortcuts.zoomIn.clear();
   config.shortcuts.zoomOut.clear();
   config.shortcuts.resetZoom.clear();
-  for (const auto &entry : c_mindMapShortcuts) {
-    MindMapShortcut::stripReservedScrollShortcuts(config.shortcuts.*(entry.bindings));
-  }
   return config;
 }
 } // namespace
@@ -1510,18 +1505,6 @@ void MindMapEditor::insertFromMimeData(const QString &p_nodeId, const QMimeData 
         return;
       }
       if (batch) {
-        if (url.isLocalFile() && url.hasFragment() && !m_buffer.resolvedPath().isEmpty() &&
-            PathUtils::areSamePaths(m_buffer.resolvedPath(), url.toLocalFile())) {
-          const QString nodeId = url.fragment(QUrl::FullyDecoded);
-          QString topic;
-          const QByteArray rawNode = nodeJson(nodeId);
-          if (!rawNode.isEmpty()) {
-            topic =
-                QJsonDocument::fromJson(rawNode).object().value(QStringLiteral("topic")).toString();
-          }
-          record.insert(QStringLiteral("topic"), LinkInsertUtils::resolveSelfHeadingLinkText(
-                                                     topic, nodeId, sourceTopic(url)));
-        }
         record.insert(QStringLiteral("hyperLink"), prepared);
       } else if (!prepareLink(*operation, prepared, false, record,
                               kind == InsertionKind::RelativeLink)) {

@@ -110,17 +110,8 @@ TodoViewWindow::TodoViewWindow(ServiceLocator &p_services, const Buffer2 &p_buff
       updateEditability();
     }
   });
-  connect(m_controller, &TodoViewWindowController::selectionChanged, this, [this]() {
-    m_pendingTaskScroll = {};
-    if (!m_loading && !m_waitingForSource) {
-      recordPositionHistory();
-    }
-  });
-  connect(m_controller, &TodoViewWindowController::projectionChanged, this, [this]() {
-    if (!m_loading && !m_waitingForSource) {
-      recordPositionHistory();
-    }
-  });
+  connect(m_controller, &TodoViewWindowController::selectionChanged, this,
+          [this]() { m_pendingTaskScroll = {}; });
   connect(m_controller, &TodoViewWindowController::operationRejected, this,
           [this](const QString &p_message) { showMessage(p_message); });
   connect(m_controller, &TodoViewWindowController::archiveAssetsCommitted, this,
@@ -621,7 +612,7 @@ QString TodoViewWindow::selectedText() const { return m_todoEditor->selectedText
 int TodoViewWindow::getCursorPosition() const {
   const auto &document = m_controller->getDocument();
   const auto *item = document.findItem(m_controller->getSelectedItemKey());
-  return item ? item->m_line - 1 : -1;
+  return item ? document.lineAt(item->m_range.m_start) - 1 : -1;
 }
 
 int TodoViewWindow::getScrollPosition() const {
@@ -651,50 +642,6 @@ void TodoViewWindow::restorePositionState(const ViewPositionState &p_state) {
             : p_state.m_scrollValue;
     bar->setValue(value);
   }
-}
-
-ViewPositionHistory::Entry TodoViewWindow::captureHistoryPosition() const {
-  if (m_loading || m_waitingForSource || !m_controller) {
-    return {};
-  }
-  auto snapshot = m_controller->captureNavigationSnapshot();
-  if (snapshot.isEmpty()) {
-    return {};
-  }
-  if (m_todoEditor && m_todoEditor->getTaskView()) {
-    const auto *bar = m_todoEditor->getTaskView()->verticalScrollBar();
-    snapshot.insert(QStringLiteral("scrollValue"), bar->value());
-    snapshot.insert(QStringLiteral("scrollMax"), bar->maximum());
-  }
-  ViewPositionHistory::Entry entry;
-  entry.m_mode = m_mode;
-  entry.m_anchorKey = QStringLiteral("%1|%2|%3|%4|%5|%6")
-                          .arg(snapshot.value(QStringLiteral("view")).toInt())
-                          .arg(snapshot.value(QStringLiteral("listKey")).toString(),
-                               snapshot.value(QStringLiteral("selectedItemKey")).toString(),
-                               snapshot.value(QStringLiteral("search")).toString(),
-                               snapshot.value(QStringLiteral("tag")).toString(),
-                               snapshot.value(QStringLiteral("dueDate")).toString());
-  entry.m_customState = snapshot;
-  return entry;
-}
-
-bool TodoViewWindow::restoreHistoryPosition(const ViewPositionHistory::Entry &p_entry) {
-  if (m_loading || m_waitingForSource || !m_controller || !p_entry.hasCustomState()) {
-    return false;
-  }
-  if (!m_controller->restoreNavigationSnapshot(p_entry.m_customState)) {
-    return false;
-  }
-  const int scrollValue = p_entry.m_customState.value(QStringLiteral("scrollValue")).toInt(-1);
-  const int scrollMax = p_entry.m_customState.value(QStringLiteral("scrollMax")).toInt(-1);
-  if (scrollValue >= 0 && m_todoEditor && m_todoEditor->getTaskView()) {
-    auto *bar = m_todoEditor->getTaskView()->verticalScrollBar();
-    const int value =
-        scrollMax > 0 ? qRound(qreal(scrollValue) * bar->maximum() / scrollMax) : scrollValue;
-    bar->setValue(value);
-  }
-  return true;
 }
 
 QJsonObject TodoViewWindow::capturePersistentViewStates() const {
@@ -857,21 +804,17 @@ void TodoViewWindow::applyFileOpenSettings(const FileOpenSettings &p_settings) {
 
 bool TodoViewWindow::navigateToSourceOffset(int p_position) {
   clearPendingAnchor();
-  if (p_position < 0 || !m_sourceDocument) {
+  if (p_position < 0) {
     return false;
   }
   const auto &document = m_controller->getDocument();
-  if (p_position >= document.m_source.size()) {
-    return false;
-  }
-  const int line = m_sourceDocument->findBlock(p_position).blockNumber() + 1;
   for (const auto &list : document.m_lists) {
-    if (line < list.m_line || line > list.m_endLine) {
+    if (p_position < list.m_range.m_start || p_position >= list.m_range.m_end) {
       continue;
     }
     QString itemKey;
     for (const auto &item : list.m_items) {
-      if (line >= item.m_line && line <= item.m_endLine) {
+      if (p_position >= item.m_range.m_start && p_position < item.m_range.m_end) {
         itemKey = item.m_key;
         break;
       }
@@ -888,7 +831,7 @@ bool TodoViewWindow::navigateToSourceOffset(int p_position) {
     return true;
   }
   for (const auto &group : document.m_groups) {
-    if (line >= group.m_line && line <= group.m_endLine) {
+    if (p_position >= group.m_range.m_start && p_position < group.m_range.m_end) {
       const auto key = group.m_key;
       m_controller->setSelectedItemKey(QString());
       m_todoEditor->focusGroup(key);

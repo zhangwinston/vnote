@@ -34,7 +34,6 @@
         <file>icons/calendar_days.svg</file>
         <file>icons/calendar_1.svg</file>
         <file>icons/view.svg</file>
-        <file>icons/sort.svg</file>
         <file>icons/settings.svg</file>
         <file>icons/inplace_preview_editor.svg</file>
         <file>icons/section_editor.svg</file>
@@ -53,7 +52,6 @@
         <file>icons/file_pdf.svg</file>
         <file>icons/file_mindmap.svg</file>
         <file>icons/file_richtext.svg</file>
-        <file>icons/file_momo.svg</file>
         <file>icons/folder_node.svg</file>
         <file>icons/new_group.svg</file>
         <file>icons/file_archive.svg</file>
@@ -101,7 +99,6 @@
         <file>icons/open_notebook.svg</file>
         <file>icons/folder_pen.svg</file>
         <file>icons/sync_now.svg</file>
-        <file>icons/collapse_all.svg</file>
         <file>icons/reload.svg</file>
         <file>icons/read_only.svg</file>
         <file>icons/clear.svg</file>

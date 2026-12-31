@@ -12,7 +12,6 @@ target_sources(vnote PRIVATE
     dashboard/greetingsticker.cpp dashboard/greetingsticker.h
     dashboard/historysticker.cpp dashboard/historysticker.h
     dashboard/todosticker.cpp dashboard/todosticker.h
-    dashboard/momosticker.cpp dashboard/momosticker.h
     dashboard/sticker.cpp dashboard/sticker.h
     dashboard/stickerdraggeometry.cpp dashboard/stickerdraggeometry.h
     dashboard/stickerdragoverlay.cpp dashboard/stickerdragoverlay.h
@@ -104,7 +103,6 @@ target_sources(vnote PRIVATE
     editors/texteditor.cpp editors/texteditor.h
     editors/richtexteditor.cpp editors/richtexteditor.h
     editors/todoeditor.cpp editors/todoeditor.h
-    editors/todotaskaddwidget.cpp editors/todotaskaddwidget.h
     editors/todotaskview.cpp editors/todotaskview.h
     editors/webviewadapter.cpp editors/webviewadapter.h
     editreaddiscardaction.cpp editreaddiscardaction.h
@@ -142,16 +140,12 @@ target_sources(vnote PRIVATE
     notificationtoast.cpp notificationtoast.h
     outlinepopup.cpp outlinepopup.h
     commentpanel.cpp commentpanel.h
+    pdfannotationtoolbar.cpp pdfannotationtoolbar.h
     commentprovider.cpp commentprovider.h
     outlineprovider.cpp outlineprovider.h
     outlineviewer.cpp outlineviewer.h
-    pdfannotationtoolbar.cpp pdfannotationtoolbar.h
-    pdftooloptionsrouter.cpp pdftooloptionsrouter.h
     contentfullscreenhost.cpp contentfullscreenhost.h
-    pdfviewertoolbar.cpp pdfviewertoolbar.h
     presentationtoolbareffect.cpp presentationtoolbareffect.h
-    pdfviewwindow2.cpp pdfviewwindow2.h
-    promoteattachmenthelper.cpp promoteattachmenthelper.h
     propertydefs.cpp propertydefs.h
     quickselector.cpp quickselector.h
     searchpanel2.cpp searchpanel2.h
@@ -170,9 +164,6 @@ target_sources(vnote PRIVATE
     textviewwindow2.cpp textviewwindow2.h
     textviewwindowhelper.h
     todoviewwindow.cpp todoviewwindow.h
-    momoviewwindow.cpp momoviewwindow.h
-    momobrowsewidget.cpp momobrowsewidget.h
-    typstviewwindow.cpp typstviewwindow.h
     titlebar.cpp titlebar.h
     titlebarcontainer.cpp titlebarcontainer.h
     titletoolbar2.cpp titletoolbar2.h
@@ -182,7 +173,6 @@ target_sources(vnote PRIVATE
     detachedwindow.cpp detachedwindow.h
     viewarea2.cpp viewarea2.h
     viewsplit2.cpp viewsplit2.h
-    viewpositionhistory.h
     viewwindow2.cpp viewwindow2.h
     viewwindowtoolbarhelper2.cpp viewwindowtoolbarhelper2.h
     viewwindowtoolbarhelper2actions.cpp
@@ -194,3 +184,21 @@ target_sources(vnote PRIVATE
     wordcountpopup2.cpp wordcountpopup2.h
     zoomtoolbar.cpp zoomtoolbar.h
 )
+
+# The pdf.js viewer widgets (Qt >= 6.9 WebEngine, QPdfDocument) and the native
+# Typst view window are excluded from the Qt 5.15 / Windows 7 variant; those
+# file types then open through the system default application.
+if(QT_DEFAULT_MAJOR_VERSION GREATER 5)
+    target_sources(vnote PRIVATE
+        editors/pdfviewer.cpp editors/pdfviewer.h
+        editors/pdfvieweradapter.cpp editors/pdfvieweradapter.h
+        pdftooloptionsrouter.cpp pdftooloptionsrouter.h
+        pdfviewertoolbar.cpp pdfviewertoolbar.h
+        pdfviewwindow2.cpp pdfviewwindow2.h
+    )
+endif()
+if(VTEXTEDIT_ENABLE_TYPST)
+    target_sources(vnote PRIVATE
+        typstviewwindow.cpp typstviewwindow.h
+    )
+endif()

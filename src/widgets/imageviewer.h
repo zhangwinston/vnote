@@ -1,8 +1,6 @@
 #ifndef IMAGEVIEWER_H
 #define IMAGEVIEWER_H
 
-#include <QByteArray>
-#include <QColor>
 #include <QPoint>
 #include <QSizeF>
 #include <QWidget>
@@ -10,12 +8,9 @@
 #include <optional>
 
 class QAction;
-class QBuffer;
 class QGraphicsPixmapItem;
 class QGraphicsView;
 class QImage;
-class QMovie;
-class QPixmap;
 class QKeySequence;
 class QLabel;
 class QToolBar;
@@ -37,9 +32,6 @@ public:
   };
   explicit ImageViewer(ServiceLocator &p_services, QWidget *p_parent = nullptr,
                        Mode p_mode = Mode::Embedded);
-  ~ImageViewer() override;
-  bool setImageData(const QByteArray &p_data, const QByteArray &p_format = QByteArray(),
-                    const QColor &p_background = QColor());
   void setImage(const QImage &p_image);
   std::optional<Camera> getCamera() const;
   // False until the viewport has completed its initial layout and fit.
@@ -57,15 +49,11 @@ public:
 signals:
   void closeRequested();
   void cameraReady();
-  void cameraChanged();
 
 protected:
   bool eventFilter(QObject *p_obj, QEvent *p_event) override;
 
 private:
-  void clearMovie();
-  void resetDisplay();
-  bool installFirstFrame(const QPixmap &p_pixmap);
   qreal fitScale() const;
   void setScale(qreal p_scale, const QPointF &p_center);
   void fitImage();
@@ -89,10 +77,6 @@ private:
   qreal m_scale = 1.0;
   bool m_fitMode = true;
   bool m_fitPending = false;
-  bool m_restoringCamera = false;
-  QByteArray m_movieData;
-  QBuffer *m_movieBuffer = nullptr;
-  QMovie *m_movie = nullptr;
 };
 
 } // namespace vnotex

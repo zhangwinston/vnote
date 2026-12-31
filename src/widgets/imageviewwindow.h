@@ -6,7 +6,7 @@
 
 namespace vnotex {
 
-// Read-only image viewer (static and animated). The camera never modifies the buffer.
+// Read-only, first-frame image viewer. The camera never modifies the buffer.
 class ImageViewWindow : public ViewWindow2 {
   Q_OBJECT
 
@@ -30,8 +30,6 @@ protected:
   void zoom(bool p_zoomIn) override;
   void resetZoom() override;
   bool isPrintSupported() const override { return false; }
-  ViewPositionHistory::Entry captureHistoryPosition() const override;
-  bool restoreHistoryPosition(const ViewPositionHistory::Entry &p_entry) override;
 
 private:
   void applyPendingCamera();

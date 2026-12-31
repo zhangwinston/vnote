@@ -85,9 +85,6 @@ void EditorConfig::fromJson(const QJsonObject &p_jobj) {
   m_asciiDocConcealmentMode = MarkdownEditorConfig::stringToConcealmentMode(
       asciiDoc.value(QStringLiteral("concealmentMode")).toString(),
       MarkdownEditorConfig::ConcealmentMode::None);
-  const auto typst = p_jobj.value(QStringLiteral("typst_editor")).toObject();
-  m_typstLivePreviewEnabled = typst.value(QStringLiteral("livePreviewEnabled")).toBool(true);
-  m_typstInplacePreviewEnabled = typst.value(QStringLiteral("inplacePreviewEnabled")).toBool(true);
   m_richTextEditorConfig->fromJson(
       p_jobj.value(m_richTextEditorConfig->getSectionName()).toObject());
   m_mindMapEditorConfig->fromJson(p_jobj.value(m_mindMapEditorConfig->getSectionName()).toObject());
@@ -187,9 +184,6 @@ QJsonObject EditorConfig::toJson() const {
                   {QStringLiteral("inplacePreviewEnabled"), m_asciiDocInplacePreviewEnabled},
                   {QStringLiteral("concealmentMode"),
                    MarkdownEditorConfig::concealmentModeToString(m_asciiDocConcealmentMode)}};
-  obj[QStringLiteral("typst_editor")] =
-      QJsonObject{{QStringLiteral("livePreviewEnabled"), m_typstLivePreviewEnabled},
-                  {QStringLiteral("inplacePreviewEnabled"), m_typstInplacePreviewEnabled}};
   obj[m_richTextEditorConfig->getSectionName()] = m_richTextEditorConfig->toJson();
   obj[m_mindMapEditorConfig->getSectionName()] = m_mindMapEditorConfig->toJson();
   obj[m_pdfViewerConfig->getSectionName()] = m_pdfViewerConfig->toJson();
@@ -234,18 +228,6 @@ MarkdownEditorConfig::ConcealmentMode EditorConfig::getAsciiDocConcealmentMode()
 
 void EditorConfig::setAsciiDocConcealmentMode(MarkdownEditorConfig::ConcealmentMode p_mode) {
   updateConfig(m_asciiDocConcealmentMode, p_mode, this);
-}
-
-bool EditorConfig::getTypstLivePreviewEnabled() const { return m_typstLivePreviewEnabled; }
-
-void EditorConfig::setTypstLivePreviewEnabled(bool p_enabled) {
-  updateConfig(m_typstLivePreviewEnabled, p_enabled, this);
-}
-
-bool EditorConfig::getTypstInplacePreviewEnabled() const { return m_typstInplacePreviewEnabled; }
-
-void EditorConfig::setTypstInplacePreviewEnabled(bool p_enabled) {
-  updateConfig(m_typstInplacePreviewEnabled, p_enabled, this);
 }
 
 RichTextEditorConfig &EditorConfig::getRichTextEditorConfig() { return *m_richTextEditorConfig; }
@@ -345,8 +327,6 @@ const QStringList &EditorConfig::defaultShortcuts() {
     shortcuts[Shortcut::PresentationMode] = QStringLiteral("F9");
     shortcuts[Shortcut::MindMap] = QStringLiteral("Ctrl+G, F");
     shortcuts[Shortcut::LinksGraph] = QStringLiteral("");
-    shortcuts[Shortcut::NavigateBack] = QStringLiteral("Alt+Left");
-    shortcuts[Shortcut::NavigateForward] = QStringLiteral("Alt+Right");
     return shortcuts;
   }();
   return c_defaults;

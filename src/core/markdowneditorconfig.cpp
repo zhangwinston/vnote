@@ -145,8 +145,6 @@ void MarkdownEditorConfig::fromJson(const QJsonObject &p_jobj) {
     }
   }
 
-  m_inplacePreviewEnabled = p_jobj.value(QStringLiteral("inplacePreviewEnabled")).toBool(true);
-
   m_editViewMode = stringToEditViewMode(READSTR(QStringLiteral("editViewMode")));
 
   m_richPasteByDefaultEnabled = READBOOL(QStringLiteral("richPasteByDefault"));
@@ -207,8 +205,6 @@ QJsonObject MarkdownEditorConfig::toJson() const {
     }
     obj[QStringLiteral("inplacePreviewSources")] = srcs.join(QLatin1Char(';'));
   }
-
-  obj[QStringLiteral("inplacePreviewEnabled")] = m_inplacePreviewEnabled;
 
   obj[QStringLiteral("editViewMode")] = editViewModeToString(m_editViewMode);
 
@@ -576,12 +572,6 @@ MarkdownEditorConfig::EditViewMode MarkdownEditorConfig::getEditViewMode() const
 
 void MarkdownEditorConfig::setEditViewMode(EditViewMode p_mode) {
   updateConfig(m_editViewMode, p_mode, this);
-}
-
-bool MarkdownEditorConfig::getInplacePreviewEnabled() const { return m_inplacePreviewEnabled; }
-
-void MarkdownEditorConfig::setInplacePreviewEnabled(bool p_enabled) {
-  updateConfig(m_inplacePreviewEnabled, p_enabled, this);
 }
 
 bool MarkdownEditorConfig::getRichPasteByDefaultEnabled() const {

@@ -55,7 +55,6 @@
 
 #include "attachmentdragdropareaindicator2.h"
 #include "attachmentpopup2.h"
-#include "buttonpopup.h"
 #include "commentprovider.h"
 #include "contentfullscreenhost.h"
 #include "editors/statusbar.h"
@@ -148,63 +147,11 @@ ViewWindow2 *viewWindowForFocus(QWidget *p_widget) {
 }
 } // namespace
 
-namespace vnotex {
-class ViewWindowScrollFilter final : public QObject {
-public:
-  explicit ViewWindowScrollFilter(QObject *p_parent) : QObject(p_parent) {}
-
-protected:
-  bool eventFilter(QObject *p_obj, QEvent *p_event) override {
-    const auto type = p_event->type();
-    if (type != QEvent::ShortcutOverride && type != QEvent::KeyPress) {
-      return false;
-    }
-    auto *ke = static_cast<QKeyEvent *>(p_event);
-    if ((ke->modifiers() & ~Qt::KeypadModifier) != Qt::ControlModifier ||
-        (ke->key() != Qt::Key_Up && ke->key() != Qt::Key_Down)) {
-      return false;
-    }
-    if (ButtonPopup::activePopupWidget() || QApplication::activeModalWidget()) {
-      return false;
-    }
-    auto *widget = qobject_cast<QWidget *>(p_obj);
-    if (!widget) {
-      return false;
-    }
-    auto *view = viewWindowForFocus(widget);
-    if (!view || !view->isVisible() || !view->isEnabled() ||
-        view != viewWindowForFocus(QApplication::focusWidget())) {
-      return false;
-    }
-    ke->accept();
-    if (type == QEvent::KeyPress) {
-      if (ke->key() == Qt::Key_Up) {
-        view->scrollUp();
-      } else {
-        view->scrollDown();
-      }
-    }
-    return true;
-  }
-};
-} // namespace vnotex
-
-namespace {
-void ensureScrollEventFilter() {
-  static QPointer<ViewWindowScrollFilter> s_filter;
-  if (!s_filter && qApp) {
-    s_filter = new ViewWindowScrollFilter(qApp);
-    qApp->installEventFilter(s_filter);
-  }
-}
-} // namespace
-
 ViewWindow2::ViewWindow2(ServiceLocator &p_services, const Buffer2 &p_buffer, QWidget *p_parent)
     : QFrame(p_parent), m_services(p_services), m_buffer(p_buffer) {
   NoteOpenTrace perf("view.base_construct", true);
   setupUI();
   perf.checkpoint("base_ui_done");
-  ensureScrollEventFilter();
 
   // Initialize revision from buffer.
   m_lastKnownRevision = m_buffer.getRevision();
@@ -272,7 +219,6 @@ ViewWindow2::ViewWindow2(ServiceLocator &p_services, const Buffer2 &p_buffer, QW
   if (themeService) {
     connect(themeService, &ThemeService::themeChanged, this, &ViewWindow2::handleThemeChanged);
   }
-  setupNavigationShortcuts();
 }
 
 ViewWindow2::~ViewWindow2() {
@@ -433,7 +379,6 @@ bool ViewWindow2::replaceBuffer(const Buffer2 &p_buffer, const FileOpenSettings 
   m_restoreOnShow = false;
   m_lastActiveForBuffer = false;
   m_viewStates = {};
-  clearPositionHistory();
   hideFindAndReplaceWidget();
   clearHighlights();
   if (m_findAndReplace) {
@@ -486,7 +431,6 @@ bool ViewWindow2::replaceBuffer(const Buffer2 &p_buffer, const FileOpenSettings 
   setMode(p_settings.m_mode);
   perf.checkpoint("set_mode_done");
   applyFileOpenSettings(p_settings);
-  m_positionHistory.record(captureHistoryPosition(), false);
   perf.checkpoint("open_settings_done");
   if (m_encodingButton) {
     m_encodingButton->setCurrentEncoding(m_buffer.encoding());
@@ -668,188 +612,9 @@ void ViewWindow2::syncEditorFromBufferPreservingPosition() {
 }
 
 void ViewWindow2::syncEditorFromBufferPreservingPosition(const ViewPositionState &p_state) {
-  const auto navGuard = scopedHistoryNavigation();
-  invalidatePositionHistoryCursors();
   syncEditorFromBuffer();
   if (p_state.isValid()) {
     restorePositionState(p_state);
-  }
-}
-
-bool ViewWindow2::navigateBack() {
-  if (m_positionHistory.isNavigating()) {
-    return false;
-  }
-  const auto before = captureHistoryPosition();
-  m_positionHistory.syncCurrentBeforeBack(before);
-  const int savedIndex = m_positionHistory.currentIndex();
-  while (auto entry = m_positionHistory.stepBack()) {
-    bool restored = false;
-    {
-      const auto navGuard = scopedHistoryNavigation();
-      restored = restoreHistoryPosition(*entry);
-    }
-    if (restored) {
-      const auto after = captureHistoryPosition();
-      const bool movedSynchronously =
-          after.isValid() && !ViewPositionHistory::isSamePosition(before, after);
-      if (movedSynchronously) {
-        m_positionHistory.setRestoredAnchor(after);
-      } else {
-        auto effective = *entry;
-        effective.m_mode = m_mode;
-        if (m_mode == ViewWindowMode::Read && effective.hasCursor() && !effective.hasTopLine()) {
-          effective.m_topLineNumber = effective.effectiveCursorLine();
-          effective.m_cursorLine = -1;
-          effective.m_cursorPositionInBlock = -1;
-          effective.m_document.clear();
-          effective.m_textCursor = QTextCursor();
-        }
-        m_positionHistory.setRestoredAnchor(effective, before);
-      }
-      return true;
-    }
-  }
-  m_positionHistory.setCurrentIndex(savedIndex);
-  return false;
-}
-
-bool ViewWindow2::navigateForward() {
-  if (m_positionHistory.isNavigating()) {
-    return false;
-  }
-  const auto before = captureHistoryPosition();
-  const int savedIndex = m_positionHistory.currentIndex();
-  while (auto entry = m_positionHistory.stepForward()) {
-    bool restored = false;
-    {
-      const auto navGuard = scopedHistoryNavigation();
-      restored = restoreHistoryPosition(*entry);
-    }
-    if (restored) {
-      const auto after = captureHistoryPosition();
-      const bool movedSynchronously =
-          after.isValid() && !ViewPositionHistory::isSamePosition(before, after);
-      if (movedSynchronously) {
-        m_positionHistory.setRestoredAnchor(after);
-      } else {
-        auto effective = *entry;
-        effective.m_mode = m_mode;
-        if (m_mode == ViewWindowMode::Read && effective.hasCursor() && !effective.hasTopLine()) {
-          effective.m_topLineNumber = effective.effectiveCursorLine();
-          effective.m_cursorLine = -1;
-          effective.m_cursorPositionInBlock = -1;
-          effective.m_document.clear();
-          effective.m_textCursor = QTextCursor();
-        }
-        m_positionHistory.setRestoredAnchor(effective, before);
-      }
-      return true;
-    }
-  }
-  m_positionHistory.setCurrentIndex(savedIndex);
-  return false;
-}
-
-ViewPositionHistory::Entry ViewWindow2::captureHistoryPosition() const {
-  const auto state = capturePositionState();
-  ViewPositionHistory::Entry entry;
-  entry.m_mode = m_mode;
-  entry.m_cursorLine = state.m_cursorLine;
-  entry.m_cursorPositionInBlock = state.m_cursorPositionInBlock;
-  entry.m_topLineNumber = state.m_topLineNumber;
-  return entry;
-}
-
-bool ViewWindow2::restoreHistoryPosition(const ViewPositionHistory::Entry &p_entry) {
-  if (!p_entry.isValid() || p_entry.hasCustomState()) {
-    return false;
-  }
-  ViewPositionState state;
-  state.m_cursorLine = p_entry.effectiveCursorLine();
-  state.m_cursorPositionInBlock = p_entry.effectiveCursorPositionInBlock();
-  state.m_topLineNumber = p_entry.m_topLineNumber;
-  if (!state.isValid()) {
-    return false;
-  }
-  restorePositionState(state);
-  return true;
-}
-
-void ViewWindow2::attachTextEditPositionHistory(QTextEdit *p_edit) {
-  if (!p_edit) {
-    return;
-  }
-  connect(p_edit, &QTextEdit::cursorPositionChanged, this,
-          [this, edit = QPointer<QTextEdit>(p_edit)]() {
-            if (!edit || m_bindingBuffer || isNavigatingHistory()) {
-              return;
-            }
-            recordPositionHistoryEntry(captureTextEditHistoryPosition(edit, m_mode));
-          });
-}
-
-ViewPositionHistory::Entry ViewWindow2::captureTextEditHistoryPosition(const QTextEdit *p_edit,
-                                                                       ViewWindowMode p_mode) {
-  ViewPositionHistory::Entry entry;
-  if (!p_edit) {
-    return entry;
-  }
-  const auto cursor = p_edit->textCursor();
-  entry.m_mode = p_mode;
-  entry.m_cursorLine = cursor.blockNumber();
-  entry.m_cursorPositionInBlock = cursor.positionInBlock();
-  entry.m_document = p_edit->document();
-  entry.m_textCursor = cursor;
-  entry.m_textCursor.clearSelection();
-  return entry;
-}
-
-bool ViewWindow2::applyTextEditHistoryPosition(QTextEdit *p_edit,
-                                               const ViewPositionHistory::Entry &p_entry) {
-  if (!p_edit) {
-    return false;
-  }
-  if (p_entry.m_document && p_entry.m_document == p_edit->document() &&
-      !p_entry.m_textCursor.isNull() && p_entry.m_textCursor.document() == p_edit->document()) {
-    QTextCursor cursor = p_entry.m_textCursor;
-    cursor.clearSelection();
-    p_edit->setTextCursor(cursor);
-    p_edit->ensureCursorVisible();
-    return true;
-  }
-  const int line = p_entry.hasCursor() ? p_entry.effectiveCursorLine() : p_entry.m_topLineNumber;
-  if (line < 0) {
-    return false;
-  }
-  const int col = p_entry.hasCursor() ? p_entry.effectiveCursorPositionInBlock() : 0;
-  restoreTextCursorPosition(p_edit, {line, qMax(0, col)});
-  p_edit->ensureCursorVisible();
-  return true;
-}
-
-void ViewWindow2::recordPositionHistory(bool p_forceNew) {
-  if (m_bindingBuffer || isNavigatingHistory()) {
-    return;
-  }
-  recordPositionHistoryEntry(captureHistoryPosition(), p_forceNew);
-}
-
-void ViewWindow2::recordPositionHistoryEntry(const ViewPositionHistory::Entry &p_entry,
-                                             bool p_forceNew) {
-  if (m_bindingBuffer || isNavigatingHistory() || !p_entry.isValid()) {
-    return;
-  }
-  m_positionHistory.record(p_entry, p_forceNew);
-}
-
-void ViewWindow2::recordJumpOrigin() {
-  if (m_bindingBuffer || isNavigatingHistory()) {
-    return;
-  }
-  const auto current = captureHistoryPosition();
-  if (current.isValid()) {
-    m_positionHistory.record(current, false);
   }
 }
 
@@ -2580,33 +2345,6 @@ QVariant ViewWindow2::showFloatingWidget(FloatingWidget *p_widget) {
 }
 
 QPoint ViewWindow2::getFloatingWidgetPosition() { return mapToGlobal(QPoint(5, 5)); }
-
-void ViewWindow2::setupNavigationShortcuts() {
-  auto *configMgr = m_services.get<ConfigMgr2>();
-  if (!configMgr) {
-    return;
-  }
-  const auto &editorConfig = configMgr->getEditorConfig();
-
-  // NavigateBack (default: Alt+Left).
-  {
-    auto shortcut = WidgetUtils::createShortcut(
-        editorConfig.getShortcut(EditorConfig::NavigateBack), this, Qt::WidgetWithChildrenShortcut);
-    if (shortcut) {
-      connect(shortcut, &QShortcut::activated, this, [this]() { navigateBack(); });
-    }
-  }
-
-  // NavigateForward (default: Alt+Right).
-  {
-    auto shortcut =
-        WidgetUtils::createShortcut(editorConfig.getShortcut(EditorConfig::NavigateForward), this,
-                                    Qt::WidgetWithChildrenShortcut);
-    if (shortcut) {
-      connect(shortcut, &QShortcut::activated, this, [this]() { navigateForward(); });
-    }
-  }
-}
 
 void ViewWindow2::setupShortcuts() {
   auto *configMgr = m_services.get<ConfigMgr2>();
