@@ -96,8 +96,6 @@ protected:
   void zoom(bool p_zoomIn) override;
   void resetZoom() override;
   QPoint getFloatingWidgetPosition() override;
-  ViewPositionHistory::Entry captureHistoryPosition() const override;
-  bool restoreHistoryPosition(const ViewPositionHistory::Entry &p_entry) override;
   QString selectedText() const override;
   void
   fetchWordCountInfo(const std::function<void(const WordCountInfo &)> &p_callback) const override;
@@ -118,7 +116,6 @@ private:
   };
   struct NativeInteraction;
   std::shared_ptr<NativeInteraction> retainNativeInteraction();
-  void scroll(bool p_up);
   struct Insertion;
   enum class ImageResourceAction { View, Copy };
 
@@ -133,7 +130,7 @@ private:
                               const QString &p_error);
   void resizeContextImage(const vte::TypstResourceContext &p_context, quint64 p_generation);
   void invalidateContextResources(bool p_closeImage = true);
-  void showImageViewer(const QImage &p_image, const QByteArray &p_data = QByteArray());
+  void showImageViewer(const QImage &p_image);
   void closeImageViewer(bool p_restoreFocus = false);
 
   InsertionResult insertFromMimeData(const QMimeData *p_source, InsertionOrigin p_origin,
@@ -142,7 +139,6 @@ private:
   void typeLink();
   void typeTable(int p_bodyRows = -1, int p_columns = 0);
   void pastePlainText();
-  void promoteSelectionAsAttachment();
   bool canInsert() const;
   void invalidateInsertion();
   void syncInsertionActions();

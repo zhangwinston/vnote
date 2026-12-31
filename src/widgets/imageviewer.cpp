@@ -2,20 +2,16 @@
 
 #include <QAction>
 #include <QApplication>
-#include <QBuffer>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QGraphicsView>
 #include <QImage>
-#include <QImageReader>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMouseEvent>
-#include <QMovie>
-#include <QPainter>
 #include <QScrollBar>
 #include <QStyle>
 #include <QTimer>
@@ -24,7 +20,6 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWindow>
-#include <gui/utils/imageutils.h>
 
 #include <array>
 
@@ -156,56 +151,6 @@ ImageViewer::ImageViewer(ServiceLocator &p_services, QWidget *p_parent, Mode p_m
   setImage(QImage());
 }
 
-ImageViewer::~ImageViewer() { clearMovie(); }
-
-void ImageViewer::clearMovie() {
-  if (m_movie) {
-    m_movie->stop();
-    delete m_movie;
-    m_movie = nullptr;
-  }
-  if (m_movieBuffer) {
-    m_movieBuffer->close();
-    delete m_movieBuffer;
-    m_movieBuffer = nullptr;
-  }
-  if (!m_movieData.isEmpty()) {
-    m_movieData.fill('\0');
-    m_movieData.clear();
-  }
-}
-
-void ImageViewer::resetDisplay() {
-  cancelDrag();
-  clearMovie();
-  m_image->setPixmap(QPixmap());
-  m_view->scene()->setSceneRect(QRectF());
-  m_view->resetTransform();
-  m_imageSize = QSizeF();
-  m_scale = 1.0;
-  m_fitMode = true;
-  m_error->show();
-  updateControls();
-  positionOverlay();
-}
-
-bool ImageViewer::installFirstFrame(const QPixmap &p_pixmap) {
-  if (p_pixmap.isNull() || p_pixmap.width() <= 0 || p_pixmap.height() <= 0) {
-    return false;
-  }
-  m_imageSize = p_pixmap.size();
-  m_image->setPixmap(p_pixmap);
-  if (m_image->pixmap().isNull()) {
-    m_imageSize = QSizeF();
-    return false;
-  }
-  m_view->scene()->setSceneRect(m_image->boundingRect());
-  m_error->hide();
-  updateControls();
-  scheduleFit();
-  return true;
-}
-
 void ImageViewer::setShortcutTips(const QKeySequence &p_zoomIn, const QKeySequence &p_zoomOut,
                                   const QKeySequence &p_reset) {
   const auto tip = [](const QString &p_label, const QKeySequence &p_key) {
@@ -219,96 +164,32 @@ void ImageViewer::setShortcutTips(const QKeySequence &p_zoomIn, const QKeySequen
 }
 
 void ImageViewer::setImage(const QImage &p_image) {
-  resetDisplay();
+  cancelDrag();
+  m_image->setPixmap(QPixmap());
+  m_view->scene()->setSceneRect(QRectF());
+  m_view->resetTransform();
+  m_imageSize = QSizeF();
+  m_scale = 1.0;
+  m_fitMode = true;
+  m_error->show();
+  updateControls();
+  positionOverlay();
+
   auto image = p_image;
   if (image.isNull() || image.width() <= 0 || image.height() <= 0) {
     return;
   }
   image.setDevicePixelRatio(1.0);
-  installFirstFrame(QPixmap::fromImage(std::move(image)));
-}
-
-bool ImageViewer::setImageData(const QByteArray &p_data, const QByteArray &p_format,
-                               const QColor &p_background) {
-  Q_UNUSED(p_format);
-  resetDisplay();
-  if (p_data.isEmpty()) {
-    return false;
+  m_imageSize = image.size();
+  m_image->setPixmap(QPixmap::fromImage(std::move(image)));
+  if (m_image->pixmap().isNull()) {
+    m_imageSize = QSizeF();
+    return;
   }
-  QByteArray validated;
-  QByteArray mime;
-  if (!ImageUtils::protectedImageData(p_data, validated, mime)) {
-    validated.fill('\0');
-    return false;
-  }
-
-  QBuffer probe(&validated);
-  if (!probe.open(QIODevice::ReadOnly)) {
-    validated.fill('\0');
-    return false;
-  }
-  QImageReader reader(&probe);
-  reader.setDecideFormatFromContent(true);
-  reader.setAutoTransform(true);
-  const QByteArray detectedFormat = reader.format();
-  if (reader.supportsAnimation() && (reader.imageCount() > 1 || reader.imageCount() == 0)) {
-    probe.close();
-    m_movieData = std::move(validated);
-    m_movieBuffer = new QBuffer(&m_movieData, this);
-    if (m_movieBuffer->open(QIODevice::ReadOnly)) {
-      m_movie = new QMovie(m_movieBuffer, detectedFormat, this);
-      m_movie->setCacheMode(QMovie::CacheNone);
-      if (m_movie->isValid()) {
-        m_movie->start();
-        QImage first = m_movie->currentImage();
-        if (!first.isNull()) {
-          first.setDevicePixelRatio(1.0);
-          if (installFirstFrame(QPixmap::fromImage(std::move(first)))) {
-            connect(m_movie, &QMovie::frameChanged, this, [this](int) {
-              if (!m_movie) {
-                return;
-              }
-              QImage frame = m_movie->currentImage();
-              if (!frame.isNull()) {
-                frame.setDevicePixelRatio(1.0);
-                m_image->setPixmap(QPixmap::fromImage(std::move(frame)));
-              }
-            });
-            if (!isVisible() && m_movie->state() == QMovie::Running) {
-              m_movie->setPaused(true);
-            }
-            return true;
-          }
-        }
-      }
-    }
-    validated = std::move(m_movieData);
-    clearMovie();
-    if (!probe.open(QIODevice::ReadOnly)) {
-      validated.fill('\0');
-      return false;
-    }
-    reader.setDevice(&probe);
-    reader.setDecideFormatFromContent(true);
-    reader.setAutoTransform(true);
-  }
-
-  QImage img = reader.read();
-  probe.close();
-  validated.fill('\0');
-  if (img.isNull() || img.width() <= 0 || img.height() <= 0) {
-    return false;
-  }
-  if (p_background.isValid() && p_background.alpha() > 0 && img.hasAlphaChannel()) {
-    QImage composited(img.size(), QImage::Format_ARGB32_Premultiplied);
-    composited.fill(p_background);
-    QPainter painter(&composited);
-    painter.drawImage(0, 0, img);
-    painter.end();
-    img = std::move(composited);
-  }
-  img.setDevicePixelRatio(1.0);
-  return installFirstFrame(QPixmap::fromImage(std::move(img)));
+  m_view->scene()->setSceneRect(m_image->boundingRect());
+  m_error->hide();
+  updateControls();
+  scheduleFit();
 }
 
 std::optional<ImageViewer::Camera> ImageViewer::getCamera() const {
@@ -335,7 +216,6 @@ bool ImageViewer::restoreCamera(const Camera &p_camera) {
       m_view->viewport()->size().isEmpty()) {
     return false;
   }
-  m_restoringCamera = true;
   if (p_camera.fit) {
     if (!m_fitMode) {
       m_fitMode = true;
@@ -345,7 +225,6 @@ bool ImageViewer::restoreCamera(const Camera &p_camera) {
     setScale(p_camera.scale, {p_camera.center.x() * m_imageSize.width(),
                               p_camera.center.y() * m_imageSize.height()});
   }
-  m_restoringCamera = false;
   return true;
 }
 
@@ -400,9 +279,6 @@ void ImageViewer::setScale(qreal p_scale, const QPointF &p_center) {
   // The scene rectangle bounds the hidden scrollbars; undersized axes stay centered.
   m_view->centerOn(p_center);
   updateControls();
-  if (!m_restoringCamera) {
-    emit cameraChanged();
-  }
 }
 
 void ImageViewer::resetZoom() {
@@ -410,9 +286,6 @@ void ImageViewer::resetZoom() {
   m_fitMode = true;
   fitImage();
   scheduleFit();
-  if (!m_restoringCamera) {
-    emit cameraChanged();
-  }
 }
 
 void ImageViewer::updateControls() {
@@ -559,14 +432,6 @@ bool ImageViewer::eventFilter(QObject *p_obj, QEvent *p_event) {
   }
   switch (p_event->type()) {
   case QEvent::Show:
-    if (p_obj == this && m_movie && m_movie->state() == QMovie::Paused) {
-      m_movie->setPaused(false);
-    }
-    if (p_obj == m_view->viewport()) {
-      positionOverlay();
-      scheduleFit();
-    }
-    break;
   case QEvent::Resize:
     if (p_obj == m_view->viewport()) {
       positionOverlay();
@@ -574,11 +439,6 @@ bool ImageViewer::eventFilter(QObject *p_obj, QEvent *p_event) {
     }
     break;
   case QEvent::Hide:
-    if (p_obj == this && m_movie && m_movie->state() == QMovie::Running) {
-      m_movie->setPaused(true);
-    }
-    cancelDrag();
-    break;
   case QEvent::WindowDeactivate:
   case QEvent::FocusOut:
     cancelDrag();

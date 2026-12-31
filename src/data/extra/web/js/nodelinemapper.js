@@ -593,7 +593,6 @@ class NodeLineMapper {
         }
 
         this.adapter.setTopLineNumber(lineNumber);
-        return lineNumber;
     }
 
     updateCurrentHeading() {

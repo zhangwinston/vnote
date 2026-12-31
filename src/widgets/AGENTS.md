@@ -1415,16 +1415,11 @@ the quit-specific buffer-close path.
 
 #### Image viewers
 
-`ImageViewWindow` is a read-only `ViewWindow2`: it decodes static images directly from the
-borrowed buffer bytes with EXIF auto-transform and plays animated GIF/WebP via
-`ImageViewer::setImageData()` (subject to `ImageUtils::protectedImageData()` limits and decoder
-availability, falling back to first-frame static decode if unsupported), never from text or a
-separately opened file. `releaseBufferResources()` clears the viewer on buffer replacement and
-`ImageViewer::~ImageViewer()` clears the movie on destruction, so movie bytes are wiped when
-replaced or closed. Image MIME inference applies only after the saved suffix registry
-returns `Others`; explicit mappings (including standalone SVG as Text) and external programs keep
-precedence. Decoder failure clears the previous image and disables all camera controls until a good
-reload.
+`ImageViewWindow` is a read-only `ViewWindow2`: it decodes the first oriented frame directly
+from the protected-validated borrowed buffer bytes, never from text or a separately opened
+file. Image MIME inference applies only after the saved suffix registry returns `Others`;
+explicit mappings (including standalone SVG as Text) and external programs keep precedence.
+Decoder failure clears the previous image and disables all camera controls until a good reload.
 
 `FileTypeCoreService` exposes an application-level **Image** built-in when the saved registry
 has none. Installed Qt decoder aliases supply its suffixes, excluding existing assignments.
@@ -1469,26 +1464,35 @@ view explicitly restores the toolbar position after scrolling. Keep its 32×32 h
 4px spacing (including the gap before Close), and explicit theme-icon refresh. Native overlays
 anchor Close 12px from the top/right; embedded image tabs retain the 12px bottom/right inset.
 
-All editors — RichText, AsciiDoc (Edit and Read), Typst, MindMap, and Markdown (Edit and Read) —
-share this native `ImageViewer::Mode::Overlay`. Markdown and AsciiDoc parent the overlay to their
-`ViewWindow2` (never directly to a `QSplitter`, whose `childEvent` would insert it as a pane) and
-track it to `m_splitter`'s mapped geometry; RichText and Typst parent it to their editor widget.
-`ImageViewer::setImageData()` validates every untrusted payload through `ImageUtils::protectedImageData()`
-before decoding static rasters (with EXIF auto-transform), animated GIF/WebP via `QMovie`
-(preserving camera across frames and wiping its backing buffer on close/clear), and passive SVGs.
+The Markdown popup uses intrinsic dimensions and generation-scoped image handlers; close, replacement,
+and protected-SVG authorization callbacks cannot revive an obsolete image. Keep the existing
+`protectedImageUrl()` path and safe no-op setup when exported HTML lacks modal markup.
+Web labels come from `WebUtils::translationScript()`, not note HTML or inline event attributes.
 
-Markdown **View Image** context actions in Edit and Read, Ctrl+Click in Edit, and reader double-click
-on `<img>`/`<svg>` diagrams all route through generation-validated `RenderedDocumentAdapter::openImageView()`
-to `MarkdownViewWindow2::requestImageView()` (with Chromium canvas rasterization for `<svg>` diagrams
-so Mermaid `<foreignObject>` HTML labels render accurately and strict AsciiDoc documents only pass
-passive PNG bytes across the bridge). Exported standalone HTML without a native adapter retains
-`imageviewer.js`'s DOM modal.
+Markdown **View Image** context actions in Read and Edit use this same web popup, never the
+system application. Read uses the already-authorized media URL; protected Edit reads through
+`readProtectedImage()` and retains the validated passive MIME/bytes, including animation.
+Ordinary relative/local, remote and data image URLs retain their normal resource policy.
 
-Markdown EditOnly never creates a `MarkdownViewer` (`QWebEngineView`) merely to view an image.
-Protected notes enforce buffer lease/authorization natively on every source (including `data:` URLs
-and `vxnote://<token>/files/<base64url>`), reject `file://` and remote URLs, and synchronously clear
-decoded pixels on close, tab hide, lock, or rebind. Ordinary remote HTTP(S) fetches are size-bounded
-(`<= 32 MiB`, buffered at 64 KiB, status-checked), timed out, and cancellable via Escape or overlay close.
+Image requests do not rerender the note just to display a resolved URL. Pending live-preview
+updates are deferred until normal popup close or a still-live tab is shown/re-enabled; teardown
+must not restart the preview timer. EditPreview keeps its current split and draft/undo history.
+
+Native-requested overlays stay invisible until the image/error is ready. Visible pages await
+image decoding; hidden Qt WebEngine pages cannot settle `decode()` until shown, so a loaded
+image with valid intrinsic dimensions uses synchronous first-paint decoding instead. EditOnly
+supplies a final CSS viewport hint (including page zoom) and fits before revealing the existing
+preview. Pre-open resizes retain that hint; the native-open acknowledgement permits correction
+against the actual viewport. Never expose an unfitted image when both viewport sizes are zero.
+Hide the editor before showing the preview to avoid an intermediate half-width split; restore
+its exact visibility, sizes and focus afterward, without reparenting or changing editing mode.
+
+Adapter request IDs survive resets; deferred requests wait for channel readiness and queued
+rendering. Bind through both channel-first and ready-first initialization paths. Close, Escape,
+tab hide, theme/config reload and protected locking cancel stale requests before restoring or
+replacing the view. Render image rebinding must not discard an unopened request, and stale
+decode/acknowledgement callbacks must not publish it.
+
 #### Native Markdown HTML handoff
 
 Reader, EditPreview and WebEngine export use native cmark HTML, not a JavaScript Markdown

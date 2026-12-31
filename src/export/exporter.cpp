@@ -132,12 +132,7 @@ bool Exporter::validateTarget(const ExportOption &p_option, const QString &p_fil
   case ExportFormat::MindMap:
   case ExportFormat::HTML:
   case ExportFormat::PDF:
-    break;
   case ExportFormat::Custom:
-    if (!p_option.m_customOption) {
-      emit logRequested(tr("Custom export scheme is not configured."));
-      return false;
-    }
     break;
   default:
     emit logRequested(tr("Unknown target format %1.").arg(int(p_option.m_targetFormat)));
@@ -703,10 +698,6 @@ void Exporter::exportAttachments(const QString &p_attachmentFolderPath,
 bool Exporter::doExportCustom(const ExportOption &p_option, const QStringList &p_files,
                               const QStringList &p_resourcePaths, const QString &p_filePath,
                               const QString &p_workspace) {
-  if (!p_option.m_customOption) {
-    emit logRequested(tr("Custom export scheme is not configured."));
-    return false;
-  }
   QString syntaxStyleFile;
   if (p_option.m_customOption->m_command.contains(QStringLiteral("%4"))) {
     if (p_workspace.isEmpty() || !QDir(p_workspace).exists() || !p_option.m_syntaxHighlighting) {
@@ -726,20 +717,13 @@ bool Exporter::doExportCustom(const ExportOption &p_option, const QStringList &p
       return false;
     }
   }
-  const auto argv =
-      evaluateCommand(p_option, p_files, p_resourcePaths, p_filePath, syntaxStyleFile);
-  if (argv.isEmpty()) {
-    emit logRequested(tr("Custom command is empty."));
-    return false;
-  }
+  const auto cmd = evaluateCommand(p_option, p_files, p_resourcePaths, p_filePath, syntaxStyleFile);
 
-  const auto cmdDisplay = ProcessUtils::combineArgString(argv);
-  emit logRequested(tr("Custom command: %1").arg(cmdDisplay));
-  qDebug() << "custom export" << argv;
+  emit logRequested(tr("Custom command: %1").arg(cmd));
+  qDebug() << "custom export" << cmd;
 
   auto state = ProcessUtils::start(
-      argv.first(), argv.mid(1), [this](const QString &msg) { emit logRequested(msg); },
-      m_askedToStop);
+      cmd, [this](const QString &msg) { emit logRequested(msg); }, m_askedToStop);
 
   if (state != ProcessUtils::Succeeded || checkAskedToStop() || !QFileInfo(p_filePath).isFile()) {
     QFile::remove(p_filePath);
@@ -748,96 +732,49 @@ bool Exporter::doExportCustom(const ExportOption &p_option, const QStringList &p
   return true;
 }
 
-QStringList Exporter::evaluateCommand(const ExportOption &p_option, const QStringList &p_files,
-                                      const QStringList &p_resourcePaths, const QString &p_filePath,
-                                      const QString &p_syntaxStyleFile) {
-  if (!p_option.m_customOption || p_option.m_customOption->m_command.isEmpty()) {
-    return QStringList();
-  }
+QString Exporter::evaluateCommand(const ExportOption &p_option, const QStringList &p_files,
+                                  const QStringList &p_resourcePaths, const QString &p_filePath,
+                                  const QString &p_syntaxStyleFile) {
+  auto cmd(p_option.m_customOption->m_command);
 
-  const QStringList tokens =
-      ProcessUtils::parseCombinedArgString(p_option.m_customOption->m_command);
-  if (tokens.isEmpty()) {
-    return QStringList();
-  }
-
-  QStringList nativeFiles;
-  nativeFiles.reserve(p_files.size());
-  for (const auto &file : p_files) {
-    nativeFiles.append(QDir::toNativeSeparators(file));
-  }
-
-  QStringList uniqueResourcePaths;
-  QSet<QString> seenResourcePaths;
-  uniqueResourcePaths.reserve(p_resourcePaths.size());
-  for (const auto &path : p_resourcePaths) {
-    const auto nativePath = QDir::toNativeSeparators(path);
-    if (!seenResourcePaths.contains(nativePath)) {
-      seenResourcePaths.insert(nativePath);
-      uniqueResourcePaths.append(nativePath);
-    }
-  }
-  const QString resourcePath =
-      uniqueResourcePaths.join(p_option.m_customOption->m_resourcePathSeparator);
-
-  const QString renderingStyleFile = QDir::toNativeSeparators(p_option.m_renderingStyleFile);
-  const QString syntaxStyleFile = QDir::toNativeSeparators(p_syntaxStyleFile);
-  const QString outputFile = QDir::toNativeSeparators(p_filePath);
-
-  QString joinedFiles;
-  bool joinedFilesBuilt = false;
-
-  QStringList argv;
-  argv.reserve(tokens.size() + qMax(0, nativeFiles.size() - 1));
-  for (const auto &token : tokens) {
-    if (token == QLatin1String("%1")) {
-      argv.append(nativeFiles);
-      continue;
-    }
-    if (!token.contains(QLatin1Char('%'))) {
-      argv.append(token);
-      continue;
+  QString inputs;
+  for (int i = 0; i < p_files.size(); ++i) {
+    if (i > 0) {
+      inputs += " ";
     }
 
-    QString expanded;
-    expanded.reserve(token.size());
-    for (int i = 0; i < token.size(); ++i) {
-      if (token[i] == QLatin1Char('%') && i + 1 < token.size()) {
-        const QChar next = token[i + 1];
-        if (next == QLatin1Char('1')) {
-          if (!joinedFilesBuilt) {
-            joinedFiles = nativeFiles.join(QLatin1Char(' '));
-            joinedFilesBuilt = true;
-          }
-          expanded.append(joinedFiles);
-          ++i;
-          continue;
-        }
-        if (next == QLatin1Char('2')) {
-          expanded.append(resourcePath);
-          ++i;
-          continue;
-        }
-        if (next == QLatin1Char('3')) {
-          expanded.append(renderingStyleFile);
-          ++i;
-          continue;
-        }
-        if (next == QLatin1Char('4')) {
-          expanded.append(syntaxStyleFile);
-          ++i;
-          continue;
-        }
-        if (next == QLatin1Char('5')) {
-          expanded.append(outputFile);
-          ++i;
-          continue;
-        }
+    inputs += getQuotedPath(p_files[i]);
+  }
+
+  QString resourcePath;
+  for (int i = 0; i < p_resourcePaths.size(); ++i) {
+    bool duplicated = false;
+    for (int j = 0; j < i; ++j) {
+      if (p_resourcePaths[j] == p_resourcePaths[i]) {
+        duplicated = true;
+        break;
       }
-      expanded.append(token[i]);
     }
-    argv.append(std::move(expanded));
+
+    if (duplicated) {
+      continue;
+    }
+
+    if (!resourcePath.isEmpty()) {
+      resourcePath += p_option.m_customOption->m_resourcePathSeparator;
+    }
+
+    resourcePath += getQuotedPath(p_resourcePaths[i]);
   }
 
-  return argv;
+  cmd.replace("%1", inputs);
+  cmd.replace("%2", resourcePath);
+  cmd.replace("%3", getQuotedPath(p_option.m_renderingStyleFile));
+  cmd.replace("%4", getQuotedPath(p_syntaxStyleFile));
+  cmd.replace("%5", getQuotedPath(p_filePath));
+  return cmd;
+}
+
+QString Exporter::getQuotedPath(const QString &p_path) {
+  return QStringLiteral("\"%1\"").arg(QDir::toNativeSeparators(p_path));
 }

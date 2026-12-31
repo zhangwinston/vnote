@@ -122,11 +122,7 @@ QJsonObject RenderedDocumentAdapter::Position::toJson() const {
 }
 
 RenderedDocumentAdapter::RenderedDocumentAdapter(ServiceLocator *p_services, QObject *p_parent)
-    : WebViewAdapter(p_parent), m_services(p_services) {
-  // Replay the current epoch once the page's WebChannel subscriptions are established.
-  connect(this, &WebViewAdapter::ready, this,
-          [this]() { emit imageViewInvalidated(m_imageViewEpoch); });
-}
+    : WebViewAdapter(p_parent), m_services(p_services) {}
 
 RenderedDocumentAdapter::~RenderedDocumentAdapter() {
 #ifdef VTEXTEDIT_ENABLE_TYPST
@@ -273,17 +269,6 @@ void RenderedDocumentAdapter::activateLink(const QString &p_generation, const QS
   }
 }
 
-void RenderedDocumentAdapter::openImageView(const QString &p_generation, const QString &p_url,
-                                            const QString &p_background, qint64 p_epoch) {
-  if (!isDocumentReady() || p_generation != m_generation || p_url.isEmpty()) {
-    return;
-  }
-  if (p_epoch >= 0 && static_cast<quint64>(p_epoch) != m_imageViewEpoch) {
-    return;
-  }
-  emit imageViewRequested(p_url, p_background);
-}
-
 void RenderedDocumentAdapter::publish(QString p_generation, const QString &p_html,
                                       int p_lineNumber) {
   const bool cancelContent = std::exchange(m_contentRequested, false);
@@ -292,7 +277,6 @@ void RenderedDocumentAdapter::publish(QString p_generation, const QString &p_htm
   m_settledGeneration.clear();
   m_installedGeneration.clear();
   m_topLineNumber = -1;
-  m_activeHistoryReplayId = 0;
   m_pendingHtml = p_html;
   m_pendingPosition = Position(p_lineNumber, {});
   m_hasPendingHtml = true;
@@ -392,34 +376,8 @@ void RenderedDocumentAdapter::dispatchPosition(const Position &p_position) {
 }
 
 void RenderedDocumentAdapter::setTopLineNumber(int p_lineNumber, const QString &p_generation) {
-  if (isInstalled(p_generation) && p_lineNumber >= 0 && p_lineNumber <= m_sourceLength) {
-    const bool changed = (m_topLineNumber != p_lineNumber);
+  if (isInstalled(p_generation) && p_lineNumber >= 0 && p_lineNumber <= m_sourceLength)
     m_topLineNumber = p_lineNumber;
-    if (changed && m_activeHistoryReplayId == 0) {
-      emit topLineNumberChanged(m_topLineNumber);
-    }
-  }
-}
-
-quint64 RenderedDocumentAdapter::replayHistoryLine(int p_lineNumber) {
-  if (p_lineNumber < 0 || !isDocumentReady()) {
-    return 0;
-  }
-  m_activeHistoryReplayId = ++m_historyReplaySequence;
-  emit historyReplayRequested(m_generation, m_activeHistoryReplayId, p_lineNumber);
-  return m_activeHistoryReplayId;
-}
-
-void RenderedDocumentAdapter::acknowledgeHistoryReplay(const QString &p_generation,
-                                                       quint64 p_requestId, int p_lineNumber) {
-  if (!isInstalled(p_generation) || p_requestId == 0 || p_requestId != m_activeHistoryReplayId) {
-    return;
-  }
-  m_activeHistoryReplayId = 0;
-  if (p_lineNumber >= 0 && p_lineNumber <= m_sourceLength) {
-    m_topLineNumber = p_lineNumber;
-  }
-  emit historyReplayCompleted(p_requestId, m_topLineNumber);
 }
 
 void RenderedDocumentAdapter::restorePersistentLine(int p_lineNumber) {
@@ -542,7 +500,6 @@ void RenderedDocumentAdapter::setSavedContent(const QString &p_generation,
 void RenderedDocumentAdapter::onPdfRenderReady() { emit pdfRenderReady(); }
 
 void RenderedDocumentAdapter::clearDocument() {
-  m_activeHistoryReplayId = 0;
   m_generation.clear();
   m_finishedGeneration.clear();
   m_settledGeneration.clear();
@@ -577,7 +534,6 @@ void RenderedDocumentAdapter::invalidateDocument() {
 }
 
 void RenderedDocumentAdapter::pageReset() {
-  m_activeHistoryReplayId = 0;
   m_previewScope.clear();
   m_previewBody.clear();
 }

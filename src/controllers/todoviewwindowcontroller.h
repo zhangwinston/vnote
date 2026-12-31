@@ -44,9 +44,6 @@ public:
   bool revealTask(const QString &p_anchor);
   QJsonObject captureViewPosition() const;
   bool restoreViewPosition(const QJsonObject &p_position);
-  // Live interactive back/forward snapshot preserving active filters and selection.
-  QJsonObject captureNavigationSnapshot() const;
-  bool restoreNavigationSnapshot(const QJsonObject &p_snapshot);
   const TodoProjection &getProjection() const { return m_projection; }
   int getSnapshotRevision() const { return m_revision; }
   void setView(TodoViewKind p_view, const QString &p_listKey = {});
@@ -85,7 +82,6 @@ public:
   bool moveList(const QString &p_listId, const QString &p_groupKey, const QString &p_beforeListId);
   // An empty list ID targets Tasks for both add and move, creating its storage on demand.
   bool addTask(const QString &p_listId, const TodoTaskFields &p_fields);
-  bool addTasks(const QString &p_listId, const QVector<TodoTaskFields> &p_tasks);
   bool updateTask(const QString &p_itemId, const TodoTaskFields &p_fields);
   // Preserve the offered intent; additions use the execution day's local date.
   bool setTaskInMyDay(const QString &p_itemId, bool p_inMyDay);
@@ -108,18 +104,27 @@ signals:
   void tasksArchived(const QString &p_path);
 
 private:
+  struct Change;
   QString exportCurrentView(const QString &p_listKey, Qt::TextFormat p_format) const;
   bool reject(const QString &p_message);
   bool admit();
   bool snapshotIsCurrent() const;
   bool bufferIsWritable() const;
-  QString translateOperationError(const TodoOperationResult &p_result) const;
-  bool commitOperation(const QJsonObject &p_op, QString *p_createdKey = nullptr);
-  bool applyCommittedSource(const QString &p_newSource, const QHash<QString, QString> &p_keyMap,
-                            TodoDocument p_parsed, const QString &p_selectKey, bool p_typing);
+  bool commit(Change &p_change, bool p_typing = false);
   void publishSnapshot(TodoDocument p_document, const QString &p_selection,
                        const QString &p_listKey, int p_nearestRow);
   void refreshModels(int p_nearestRow = -1, bool p_preserveHiddenSelection = false);
+  void ensureHeader(Change &p_change) const;
+  QString ensureGroupIdentity(Change &p_change, const TodoGroup &p_group) const;
+  QString ensureDefaultGroup(Change &p_change, int *p_insertion) const;
+  void ensureListOwners(Change &p_change, const TodoList &p_list) const;
+  void insertTaskBlock(Change &p_change, const TodoList *p_list, QString p_block,
+                       const TodoItem *p_before = nullptr) const;
+  QString ensureListIdentity(Change &p_change, const TodoList &p_list) const;
+  QString ensureItemIdentity(Change &p_change, const TodoItem &p_item) const;
+  void appendMetadata(Change &p_change, const QString &p_kind, const QJsonObject &p_properties,
+                      const TodoSourceRange &p_range, int p_insertion,
+                      const QString &p_indent = {}) const;
   bool admitModelIntent(int p_revision, int p_publishedRevision);
 
   ServiceLocator &m_services;

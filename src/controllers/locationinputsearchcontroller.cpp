@@ -255,8 +255,6 @@ void LocationInputSearchController::setContext(ServiceLocator *p_services,
   m_services = p_services;
   m_currentNotebookId = p_currentNotebookId;
   m_currentBufferId = p_currentBufferId;
-  m_hasCurrentBufferOutlineOverride = false;
-  m_currentBufferOutlineOverride.clear();
 
   if (m_services) {
     if (auto *searchSvc = m_services->get<SearchService>()) {
@@ -280,12 +278,6 @@ void LocationInputSearchController::setBrowsePermissions(bool p_allowFiles, bool
 void LocationInputSearchController::setResourceCreatedCallback(
     std::function<void(const LocationCreatedResource &p_resource)> p_callback) {
   m_resourceCreatedCallback = std::move(p_callback);
-}
-
-void LocationInputSearchController::setCurrentBufferOutlineOverride(
-    const QVector<FileOutlineItem> &p_items) {
-  m_hasCurrentBufferOutlineOverride = true;
-  m_currentBufferOutlineOverride = p_items;
 }
 
 void LocationInputSearchController::cancelHeadingDelivery() {
@@ -355,67 +347,6 @@ QString LocationInputSearchController::selectedHeadingAnchor() const {
 
 QString LocationInputSearchController::selectedHeadingTitle() const {
   return m_selectedHeadingTitle;
-}
-
-QString LocationInputSearchController::resolveCurrentBufferHeadingTitle(
-    const QString &p_decodedAnchor) const {
-  if (p_decodedAnchor.isEmpty()) {
-    return QString();
-  }
-  auto findInItems = [&](const QVector<FileOutlineItem> &p_items) -> QString {
-    for (const auto &item : p_items) {
-      if (item.anchor == p_decodedAnchor) {
-        return item.title;
-      }
-    }
-    for (const auto &item : p_items) {
-      if (item.title.compare(p_decodedAnchor, Qt::CaseInsensitive) == 0) {
-        return item.title;
-      }
-    }
-    return QString();
-  };
-  if (m_hasCurrentBufferOutlineOverride) {
-    return findInItems(m_currentBufferOutlineOverride);
-  }
-  const HeadingSource source = resolveHeadingSource(QString(), true, QString(), QString());
-  if (!source.valid) {
-    return QString();
-  }
-  if (source.hasPrecomputedItems) {
-    return findInItems(source.precomputedItems);
-  }
-  auto cacheIt = m_outlineCache.constFind(source.cacheKey);
-  if (cacheIt != m_outlineCache.constEnd() && isCacheEntryFresh(cacheIt.value())) {
-    return findInItems(cacheIt.value().items);
-  }
-  if (source.format == FileOutlineExtractor::Format::Typst) {
-    return QString();
-  }
-  // Populate the outline cache so repeated keystrokes reuse the parsed outline instead of
-  // reparsing the document on every edit.
-  QString err;
-  QVector<FileOutlineItem> items =
-      source.hasInMemoryBytes
-          ? FileOutlineExtractor::extractFromBytes(source.format, source.utf8Bytes, &err)
-          : FileOutlineExtractor::extractFromFile(source.filePath, source.format, &err);
-  if (!err.isEmpty()) {
-    return QString();
-  }
-  if (!source.cacheKey.isEmpty()) {
-    auto *self = const_cast<LocationInputSearchController *>(this);
-    if (!self->m_outlineCache.contains(source.cacheKey)) {
-      while (self->m_outlineCacheOrder.size() >= kMaxCachedOutlines) {
-        const QString oldest = self->m_outlineCacheOrder.takeFirst();
-        self->m_outlineCache.remove(oldest);
-      }
-      self->m_outlineCacheOrder.append(source.cacheKey);
-    }
-    CachedOutline entry;
-    entry.items = items;
-    self->m_outlineCache.insert(source.cacheKey, std::move(entry));
-  }
-  return findInItems(items);
 }
 
 void LocationInputSearchController::setSyncOutlineWorkerForTesting(SyncOutlineWorkerFn p_worker) {
@@ -1763,13 +1694,6 @@ LocationInputSearchController::HeadingSource LocationInputSearchController::reso
       out.errorMessage = tr("Headings are not supported for this file type");
       return out;
     }
-    if (m_hasCurrentBufferOutlineOverride && !m_currentBufferId.isEmpty() &&
-        p_buf.id() == m_currentBufferId) {
-      out.hasPrecomputedItems = true;
-      out.precomputedItems = m_currentBufferOutlineOverride;
-      out.valid = true;
-      return out;
-    }
 
     // Capture authoritative editor content when an active writer exists; never fall back to
     // stale core bytes on capture failure.
@@ -1965,13 +1889,6 @@ void LocationInputSearchController::handleHeadingSearch(const QString &p_targetT
   m_activeHeadingTargetNotebookId = source.targetNotebookId;
   m_activeHeadingIsCurrentBuffer = source.isCurrentBuffer;
 
-  if (source.hasPrecomputedItems) {
-    cancelHeadingDelivery();
-    ++m_searchRequestId;
-    emit candidatesReady(buildHeadingCandidates(source.precomputedItems, p_filter));
-    return;
-  }
-
   // 1. Cache hit (checking Typst dependency freshness).
   auto cacheIt = m_outlineCache.find(source.cacheKey);
   if (cacheIt != m_outlineCache.end()) {
@@ -2121,7 +2038,7 @@ void LocationInputSearchController::startHeadingJob(HeadingJob p_job) {
 #endif
   }
 
-  // Markdown / MindMap / AsciiDoc / RichText: immutable worker inputs + QFutureWatcher.
+  // Markdown / MindMap: immutable worker inputs + self-cleaning QFutureWatcher.
   const auto format = p_job.source.format;
   const QString filePath = p_job.source.filePath;
   const QByteArray utf8Bytes = p_job.source.utf8Bytes;

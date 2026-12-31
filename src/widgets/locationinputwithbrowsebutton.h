@@ -61,7 +61,6 @@ public:
 
   void setResourceCreatedCallback(
       std::function<void(const LocationCreatedResource &p_resource)> p_callback);
-  void setCurrentBufferOutlineOverride(const QVector<FileOutlineItem> &p_items);
 
   QString selectedCandidateNotebookId() const;
 
@@ -70,7 +69,6 @@ public:
   QString selectedHeadingAnchor() const;
 
   QString selectedHeadingTitle() const;
-  QString resolveCurrentBufferHeadingTitle(const QString &p_decodedAnchor) const;
 
   bool hasPendingCreation() const;
 

@@ -92,8 +92,6 @@ protected:
   void showEvent(QShowEvent *p_event) override;
   void hideEvent(QHideEvent *p_event) override;
   bool eventFilter(QObject *p_watched, QEvent *p_event) override;
-  ViewPositionHistory::Entry captureHistoryPosition() const override;
-  bool restoreHistoryPosition(const ViewPositionHistory::Entry &p_entry) override;
 
 private slots:
   void onBufferPublicationChanged(const QString &p_id);
@@ -105,11 +103,7 @@ private:
   void ensureEditor();
   void extendEditorMenu(QMenu *p_menu, QContextMenuEvent *p_event);
   void pastePlainText();
-  void viewImageTarget(const QString &p_target);
-  void viewReaderImage(const QString &p_url, const QString &p_background);
-  void ensureImageViewer(bool p_fromReader);
-  void showImageData(const QByteArray &p_data, const QColor &p_background, bool p_fromReader);
-  void updateImageOverlayGeometry();
+  void showImage(const QImage &p_image);
   void closeImage();
   bool ensureViewer();
   void retireViewer();
@@ -136,7 +130,6 @@ private:
   void scroll(bool p_up);
   void setZoom(int p_steps);
   void insertTable(const QSize &p_size);
-  void promoteSelectionAsAttachment();
 
   AsciiDocViewWindowController *m_controller = nullptr;
   AsciiDocRenderController *m_render = nullptr;
@@ -147,7 +140,6 @@ private:
   RenderedDocumentViewer *m_viewer = nullptr;
   EditorStatusBarBinder *m_statusBinder = nullptr;
   QPointer<ImageViewer> m_imageViewer;
-  QPointer<QWidget> m_imageOriginFocus;
   QPointer<QDialog> m_resizeDialog;
   QAction *m_editRead = nullptr;
   QAction *m_undo = nullptr;
@@ -172,8 +164,6 @@ private:
   QString m_pendingAnchor;
   SearchHighlightContext m_pendingFind;
   QSharedPointer<QPrinter> m_pendingPrinter;
-  quint64 m_activeHistoryReplayId = 0;
-  bool m_recordNextTopLineAsJump = false;
 };
 } // namespace vnotex
 

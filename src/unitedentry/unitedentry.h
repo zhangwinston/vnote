@@ -1,7 +1,6 @@
 #ifndef UNITEDENTRY_H
 #define UNITEDENTRY_H
 
-#include <QPointer>
 #include <QSharedPointer>
 #include <QSize>
 #include <QWidget>
@@ -39,13 +38,6 @@ public:
 
   void deactivate();
 
-protected:
-  void showEvent(QShowEvent *p_event) Q_DECL_OVERRIDE;
-
-  void hideEvent(QHideEvent *p_event) Q_DECL_OVERRIDE;
-
-  void changeEvent(QEvent *p_event) Q_DECL_OVERRIDE;
-
 private:
   void setupUI();
 
@@ -64,12 +56,6 @@ private:
   void scheduleRestorePopup();
 
   void restorePopupVisibility();
-
-  void updateHostWindow();
-
-  bool canShowPopup() const;
-
-  void hidePopupForHostSuspension();
 
   const QSharedPointer<QTreeWidget> &getEntryListWidget();
 
@@ -124,14 +110,10 @@ private:
 
   bool m_restorePending = false;
 
-  // Set when the popup is suspended (app deactivation, host window minimize/hide,
-  // or widget hide) while activated. Gates the re-map restore so repeated clicks
-  // while the app stays active do not needlessly hide/show the already-visible popup.
+  // Set only when the app is deactivated while activated (the OS natively hides
+  // the Qt::Tool popup). Gates the re-map restore so repeated clicks while the
+  // app stays active do not needlessly hide/show the already-visible popup.
   bool m_popupNeedsRestore = false;
-
-  bool m_appInactive = false;
-
-  QPointer<QWidget> m_hostWindow;
 
   QWidget *m_previousFocusWidget = nullptr;
 

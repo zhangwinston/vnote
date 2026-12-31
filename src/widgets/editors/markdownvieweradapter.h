@@ -97,6 +97,9 @@ public:
 
   void setPresentationMode(bool p_active, bool p_darkTheme);
 
+  quint64 requestImageView(const QString &p_url, const QSizeF &p_viewportHint = QSizeF());
+  void cancelImageView();
+
   // Tell the web side that the toggle of the task list item at 0-based source
   // line @p_lineNumber was rejected.
   void emitTaskListToggleRejected(const QString &p_generation, int p_lineNumber);
@@ -115,6 +118,8 @@ public slots:
                            const QJsonArray &p_blocks);
 
   void setPresentationState(bool p_active, const QString &p_error);
+
+  void setImageViewState(quint64 p_id, bool p_opened);
 
   // Set the headings.
   void setHeadings(const QJsonArray &p_headings, bool p_hasSectionNumber);
@@ -144,6 +149,9 @@ signals:
   void sectionNumberOptionsChanged();
 
   void presentationModeRequested(bool p_active, bool p_darkTheme);
+
+  void imageViewRequested(quint64 p_id, const QString &p_url, qreal p_width, qreal p_height);
+  void imageViewCancelRequested(quint64 p_id);
 
   // A native HTML fragment is ready for the current page.
   void htmlUpdated(const QString &p_html, const QString &p_generation);
@@ -183,6 +191,9 @@ signals:
 signals:
   void presentationStateChanged(bool p_active, const QString &p_error);
 
+  void imageViewStateChanged(quint64 p_id, bool p_opened);
+  void imageViewCancelled(quint64 p_id);
+
   void headingsChanged();
 
   void crossCopyReady(quint64 p_id, quint64 p_timeStamp, const QString &p_html);
@@ -204,6 +215,7 @@ private:
   void finishDocument() override;
   void cancelDocumentWork() override;
   void clearDocument() override;
+  void pageReset() override;
   void dispatchPosition(const Position &p_position) override;
 
   void retireComments();
@@ -213,6 +225,11 @@ private:
   void scrollToLine(int p_lineNumber);
 
   void scrollToAnchor(const QString &p_anchor);
+
+  // Never reset the sequence on page reload; delayed web replies must stay obsolete.
+  quint64 m_imageViewSequence = 0;
+  quint64 m_imageViewRequest = 0;
+  QString m_pendingImageViewUrl;
 
   QByteArray m_source;
 

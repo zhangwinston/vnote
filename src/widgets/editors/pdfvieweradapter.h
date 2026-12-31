@@ -187,9 +187,6 @@ public:
   static bool isValidPersistentViewState(const QJsonObject &p_state);
   QJsonObject capturePersistentViewState() const;
   void restorePersistentViewState(const QJsonObject &p_state);
-  // Interactive back/forward navigation. Unlike restorePersistentViewState(), this
-  // supersedes any earlier replay so rapid repeated navigation succeeds.
-  bool navigateToPosition(const QJsonObject &p_state);
 
   // Bind state pushes to the vxpdf URL of this renderer, even on a theme reload.
   void setViewerDocumentToken(const QString &p_token);
@@ -236,8 +233,6 @@ public:
   void toggleSidebar();
 
   void showDocumentProperties();
-
-  void scroll(bool p_up);
 
   // NOTE: there is deliberately no startPrint()/printDocument() and no
   // enterPresentationMode(). Neither verb can be completed from inside the
@@ -358,15 +353,12 @@ signals:
 
   void findCleared();
 
-  void scrollRequested(bool p_up);
-
   // Signals to be connected at cpp side.
 signals:
   void outlineChanged();
 
   // The viewer state changed (or was cleared). The toolbar repaints from
   // getViewerState() -- the adapter is the single source of truth.
-  void positionChanged();
   void viewerStateChanged();
 
   // Intents from the overlay. The adapter never mutates the store itself —
@@ -447,7 +439,7 @@ private:
   bool m_replayPending = false;
 
   // Restore the camera in one renderer turn, without replaying the sidebar.
-  void replayViewerState(bool p_persistent = false, bool p_interactive = false);
+  void replayViewerState(bool p_persistent = false);
 };
 } // namespace vnotex
 

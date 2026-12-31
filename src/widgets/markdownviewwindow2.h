@@ -19,8 +19,6 @@
 
 #include "outlineprovider.h"
 
-class QNetworkAccessManager;
-class QNetworkReply;
 class QSplitter;
 class QTimer;
 class QPrinter;
@@ -34,7 +32,6 @@ class MarkdownDocument;
 namespace vnotex {
 class MarkdownComments;
 class MarkdownEditor;
-class ImageViewer;
 class MarkdownViewer;
 class WebViewer;
 class MarkdownViewerAdapter;
@@ -182,8 +179,6 @@ protected:
   QPoint getFloatingWidgetPosition() Q_DECL_OVERRIDE;
 
   void applyReadableWidth() Q_DECL_OVERRIDE;
-  ViewPositionHistory::Entry captureHistoryPosition() const override;
-  bool restoreHistoryPosition(const ViewPositionHistory::Entry &p_entry) override;
 
 private:
   void confirmMarkdownEditorConcealment();
@@ -194,14 +189,14 @@ private:
 
   void setupTextEditor();
 
-protected:
   bool setupViewer();
-  void initializeViewerPage();
 
-private:
   void connectViewerSignals();
 
   void retireReader();
+
+  void initializeViewerPage();
+
   void handleViewerReady();
 
   void bindWarmViewerToBuffer();
@@ -231,12 +226,10 @@ private:
 
   bool reloadProtectedViewer();
 
-  void requestImageView(const QString &p_url, const QString &p_background = QString(),
-                        bool p_fromReader = false);
-  void showImageOverlayData(const QByteArray &p_data, const QByteArray &p_format,
-                            const QColor &p_background);
-  void updateImageOverlayGeometry();
-  void closeImageOverlay(bool p_restoreFocus = false);
+  void requestEditorImageView(const QString &p_url);
+  void handleImageViewStateChanged(quint64 p_id, bool p_opened);
+  void cancelEditorImageView(bool p_restoreFocus = false);
+  void resumeDeferredPreviewUpdate();
 
   void setPresentationMode(bool p_on);
 
@@ -289,7 +282,6 @@ private:
   void updateWebViewerConfig();
 
   void setEditViewMode(MarkdownEditorConfig::EditViewMode p_mode);
-  void tryDistributePendingSplitter();
 
   void handleTypeAction(int p_action) Q_DECL_OVERRIDE;
 
@@ -390,11 +382,13 @@ private:
   bool m_viewerPageInitialized = false;
   bool m_printPending = false;
   quint64 m_printBufferGeneration = 0;
-  QPointer<ImageViewer> m_imageOverlay;
-  QNetworkAccessManager *m_imageNetwork = nullptr;
-  QPointer<QNetworkReply> m_imageReply;
-  QTimer *m_imageReplyTimer = nullptr;
-  quint64 m_imageOverlayGeneration = 0;
+  quint64 m_editorImageRequest = 0;
+  bool m_editorImageOpened = false;
+  bool m_deferredPreviewUpdate = false;
+  bool m_imageEditorVisible = false;
+  bool m_imageViewerVisible = false;
+  bool m_imageHandleVisible = false;
+  QList<int> m_imageSplitterSizes;
   QPointer<QWidget> m_imageOriginalFocus;
   // Intent, dispatch and web confirmation are distinct while the page/deck initializes.
   bool m_presentationRequested = false;
@@ -410,11 +404,10 @@ private:
   quint64 m_sourcePositionEditorGeneration = 0;
   MarkdownEditorConfig::EditViewMode m_editViewMode = MarkdownEditorConfig::EditViewMode::EditOnly;
 
-  // Persisted on/off for in-place preview (toolbar toggle).
+  // Runtime on/off for in-place preview (toolbar toggle). Not persisted; mirrors
+  // the editor default (VMarkdownEditor::m_inplacePreviewEnabled = true).
   bool m_inplacePreviewEnabled = true;
-  QAction *m_livePreviewAction = nullptr;
-  QAction *m_inplacePreviewAction = nullptr;
-  bool m_pendingDistributeSplitter = false;
+
   QTimer *m_syncPreviewTimer = nullptr;
   QTimer *m_inactiveReaderTimer = nullptr;
   int m_inactiveReaderTimeoutMinutes = -1;
@@ -452,8 +445,6 @@ private:
   // Lazily created, this-parented.
   LegacyImageMigrationController *m_legacyImageController = nullptr;
   QVector<LegacyImageRewrite> m_pendingLegacyMigration;
-  quint64 m_activeHistoryReplayId = 0;
-  bool m_recordNextTopLineAsJump = false;
 };
 
 } // namespace vnotex

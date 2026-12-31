@@ -99,7 +99,6 @@ public:
 
   void setResourceCreatedCallback(
       std::function<void(const LocationCreatedResource &p_resource)> p_callback);
-  void setCurrentBufferOutlineOverride(const QVector<FileOutlineItem> &p_items);
 
   void requestCandidates(const QString &p_text, bool p_immediate);
 
@@ -123,10 +122,6 @@ public:
   QString selectedHeadingAnchor() const;
 
   QString selectedHeadingTitle() const;
-  // Resolve the heading title in the current buffer matching @p_decodedAnchor (empty if none).
-  // Uses the live outline override when installed, else extracts from the current buffer for
-  // synchronous formats (Markdown, MindMap, AsciiDoc, RichText).
-  QString resolveCurrentBufferHeadingTitle(const QString &p_decodedAnchor) const;
 
   // Test seam: override synchronous Markdown/MindMap extraction worker (default uses
   // FileOutlineExtractor).
@@ -191,8 +186,6 @@ private:
     QString filePath; // Disk path when !hasInMemoryBytes or for Typst project context.
     // Typst project context:
     bool typstMemoryOnly = false;
-    bool hasPrecomputedItems = false;
-    QVector<FileOutlineItem> precomputedItems;
     QString typstProjectRoot;
     QString typstMainFile;
   };
@@ -303,8 +296,6 @@ private:
   QHash<QString, CachedOutline> m_outlineCache;
   QStringList m_outlineCacheOrder;
   SyncOutlineWorkerFn m_syncOutlineWorker;
-  bool m_hasCurrentBufferOutlineOverride = false;
-  QVector<FileOutlineItem> m_currentBufferOutlineOverride;
 };
 
 } // namespace vnotex

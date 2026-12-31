@@ -2118,14 +2118,9 @@ bool ViewArea2::replaceViewWindowBuffer(ID p_windowId, const Buffer2 &p_buffer,
     return false;
   }
   const bool remembered = captureViewStates(window);
-  ClosedTabRecord record;
-  if (window->getBuffer().isFileBacked()) {
-    record.nodeId = window->getNodeId();
-    record.mode = window->getMode();
-    if (!remembered && !window->isContentProtected()) {
-      record.cursorPosition = window->getCursorPosition();
-    }
-  }
+  const ClosedTabRecord record{
+      window->getNodeId(), window->getMode(),
+      remembered || window->isContentProtected() ? -1 : window->getCursorPosition()};
   clearNavigation();
   // Preserve internal mode/action updates, but do not publish split focus/current
   // changes while the controller still owns both workspace memberships.
@@ -2389,12 +2384,10 @@ bool ViewArea2::closeViewWindow(ID p_windowId, bool p_force) {
 
   // Capture state for "Open Last Closed File" before the window is destroyed.
   ClosedTabRecord closedTab;
-  if (win->getBuffer().isFileBacked()) {
-    closedTab.nodeId = win->getNodeId();
-    closedTab.mode = win->getMode();
-    if (!remembered && !win->isContentProtected()) {
-      closedTab.cursorPosition = win->getCursorPosition();
-    }
+  closedTab.nodeId = win->getNodeId();
+  closedTab.mode = win->getMode();
+  if (!remembered && !win->isContentProtected()) {
+    closedTab.cursorPosition = win->getCursorPosition();
   }
 
   m_windows.remove(p_windowId);

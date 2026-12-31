@@ -10,7 +10,6 @@
 #include <widgets/imageviewwindow.h>
 #include <widgets/markdownviewwindow2.h>
 #include <widgets/mindmapviewwindow2.h>
-#include <widgets/momoviewwindow.h>
 #include <widgets/richtextviewwindow.h>
 #include <widgets/textviewwindow2.h>
 #include <widgets/todoviewwindow.h>
@@ -57,12 +56,13 @@ void ViewWindowFactory::registerBuiltInCreators() {
                      ViewWindowMode p_mode) -> ViewWindow2 * {
                     return new TodoViewWindow(p_services, p_buffer, p_parent, p_mode);
                   });
-  registerCreator("Momo",
+#ifdef VTEXTEDIT_ENABLE_TYPST
+  registerCreator("Typst",
                   [](ServiceLocator &p_services, const Buffer2 &p_buffer, QWidget *p_parent,
                      ViewWindowMode p_mode) -> ViewWindow2 * {
-                    return new MomoViewWindow(p_services, p_buffer, p_parent, p_mode);
+                    return new TypstViewWindow(p_services, p_buffer, p_parent, p_mode);
                   });
-#ifdef VTEXTEDIT_ENABLE_TYPST
+#endif
   registerCreator("Image",
                   [](ServiceLocator &p_services, const Buffer2 &p_buffer, QWidget *p_parent,
                      ViewWindowMode) -> ViewWindow2 * {
