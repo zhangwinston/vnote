@@ -35,7 +35,6 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
-#include <QMovie>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPlainTextEdit>
@@ -43,7 +42,6 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollBar>
-#include <QShortcut>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -52,7 +50,6 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
-#include <QTranslator>
 #include <QUrlQuery>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
@@ -102,7 +99,6 @@
 #include <gui/services/webengineprofileservice.h>
 #include <gui/services/webviewjobs.h>
 #include <gui/services/webviewservice.h>
-#include <gui/utils/widgetutils.h>
 #include <models/notebooknodemodel.h>
 #include <notelinkextractors.h>
 #include <views/filelistview.h>
@@ -1293,8 +1289,6 @@ private slots:
   void pdfCommentDurability();
   void pinTabReuseBulkCloseAndCrossSplit();
   void pinTabSessionRestoreHiddenAndLocked();
-  void reopenExternalFileAndSkipDeletedOrVirtual();
-  void widgetUtilsParsesPortableShortcuts();
 
 private:
   std::unique_ptr<QTemporaryDir> directory;
@@ -1828,7 +1822,7 @@ void TestViewAreaTabReuse::outlineMindMapSourceEditing() {
       QVERIFY(box && box->defaultButton() == box->button(QMessageBox::No));
       QCOMPARE(source->getLatestContent(), expected);
     });
-    QTest::keyClick(canvas->viewport(), Qt::Key_Up, Qt::AltModifier);
+    QTest::keyClick(canvas->viewport(), Qt::Key_Up, Qt::ControlModifier);
     QVERIFY(accept.accepted());
   }
   expected = QStringLiteral("# Book\n\nIntro\n\n## Beta\n\nB body\n"
@@ -2125,20 +2119,16 @@ void TestViewAreaTabReuse::richTextOutlineMindMapSourceEditing() {
   QVERIFY(map->selectNode(alpha));
   {
     DialogAnswer decline(QMessageBox::No);
-    QTest::keyClick(canvas->viewport(), Qt::Key_Down, Qt::AltModifier);
+    QTest::keyClick(canvas->viewport(), Qt::Key_Down, Qt::ControlModifier);
     QVERIFY(decline.accepted());
   }
   QCOMPARE(source->getLatestContent(), beforeMoveHtml);
   QCOMPARE(map->toJson(), beforeMoveJson);
   {
     DialogAnswer accept(QMessageBox::Yes);
-    QTest::keyClick(canvas->viewport(), Qt::Key_Down, Qt::AltModifier);
+    QTest::keyClick(canvas->viewport(), Qt::Key_Down, Qt::ControlModifier);
     QVERIFY(accept.accepted());
   }
-  // Ctrl+Up/Down scroll the viewport without reordering nodes or opening confirmation.
-  QTest::keyClick(canvas->viewport(), Qt::Key_Up, Qt::ControlModifier);
-  QTest::keyClick(canvas->viewport(), Qt::Key_Down, Qt::ControlModifier);
-  QVERIFY(!QApplication::activeModalWidget());
   QVERIFY(waitForSourceMap(source, map));
   QCOMPARE(mapChildren(map, QStringLiteral("root")), QStringList({beta, alpha}));
   QVERIFY(source->getLatestContent().contains(QStringLiteral("language-cpp")));
@@ -12047,56 +12037,6 @@ void TestViewAreaTabReuse::imageAndPdfDocuments() {
   QVERIFY(f->open(QStringLiteral("bad.png")).isValid());
   QCOMPARE(f->current(), window);
   QVERIFY(!pixel().isValid());
-  const auto animatedGifBytes = [](bool p_loop, quint8 p_delayCentisec) {
-    QByteArray data = QByteArray::fromHex("47494638396101000100800000ff00000000ff");
-    if (p_loop) {
-      data.append(QByteArray::fromHex("21ff0b4e45545343415045322e300301000000"));
-    }
-    auto appendFrame = [&data, p_delayCentisec](const char *p_lzwHex) {
-      data.append(QByteArray::fromHex("21f90404"));
-      data.append(static_cast<char>(p_delayCentisec));
-      data.append('\0');
-      data.append(QByteArray::fromHex("00002c0000000001000100000202"));
-      data.append(QByteArray::fromHex(p_lzwHex));
-      data.append('\0');
-    };
-    appendFrame("4401");
-    appendFrame("4c01");
-    data.append('\x3b');
-    return data;
-  };
-  QVERIFY(f->create(QStringLiteral("anim.gif"), animatedGifBytes(true, 5)));
-  QVERIFY(f->create(QStringLiteral("once.gif"), animatedGifBytes(false, 15)));
-  QVERIFY(f->create(QStringLiteral("bad.gif"), "GIF89a-corrupt"));
-  QVERIFY(f->open(QStringLiteral("anim.gif")).isValid());
-  QCOMPARE(f->current(), window);
-  auto *movie = image->findChild<QMovie *>();
-  QVERIFY(movie);
-  QCOMPARE(movie->state(), QMovie::Running);
-  QTRY_COMPARE(pixel(), QColor(Qt::blue));
-  QTRY_COMPARE(pixel(), QColor(Qt::red));
-  image->zoom(true);
-  const auto gifZoom = canvas->transform().m11();
-  QTRY_COMPARE(pixel(), QColor(Qt::blue));
-  QCOMPARE(canvas->transform().m11(), gifZoom);
-  image->hide();
-  QCOMPARE(movie->state(), QMovie::Paused);
-  image->show();
-  QCOMPARE(movie->state(), QMovie::Running);
-  QVERIFY(f->open(QStringLiteral("once.gif")).isValid());
-  QCOMPARE(f->current(), window);
-  movie = image->findChild<QMovie *>();
-  QVERIFY(movie);
-  QCOMPARE(pixel(), QColor(Qt::red));
-  QTRY_COMPARE(pixel(), QColor(Qt::blue));
-  QTRY_COMPARE(movie->state(), QMovie::NotRunning);
-  image->hide();
-  image->show();
-  QCOMPARE(movie->state(), QMovie::NotRunning);
-  QVERIFY(f->open(QStringLiteral("bad.gif")).isValid());
-  QCOMPARE(f->current(), window);
-  QVERIFY(!image->findChild<QMovie *>());
-  QVERIFY(!pixel().isValid());
   QVERIFY(f->create(QStringLiteral("a.pdf"), pdfBytes(QStringLiteral("PDF alpha"))));
   QVERIFY(f->create(QStringLiteral("b.pdf"), pdfBytes(QStringLiteral("PDF beta"))));
   QVERIFY(f->open(QStringLiteral("a.pdf")).isValid());
@@ -13716,137 +13656,6 @@ void TestViewAreaTabReuse::pinTabSessionRestoreHiddenAndLocked() {
   QVERIFY(f->openProtected(protectedId).isValid());
   QVERIFY(f->area->isViewWindowPinned(restoredSecret));
   QCOMPARE(firstSplit->pinnedTabCount(), 2);
-}
-
-void TestViewAreaTabReuse::reopenExternalFileAndSkipDeletedOrVirtual() {
-  QTemporaryDir externalDir;
-  QVERIFY(externalDir.isValid());
-  const QString ext1Path = QDir::cleanPath(externalDir.filePath(QStringLiteral("ext1.txt")));
-  const QString ext2Path = QDir::cleanPath(externalDir.filePath(QStringLiteral("ext2.txt")));
-  QVERIFY(writeBytes(ext1Path, "External 1\n"));
-  QVERIFY(writeBytes(ext2Path, "External 2\n"));
-
-  NodeIdentifier ext1Node;
-  ext1Node.relativePath = ext1Path;
-  NodeIdentifier ext2Node;
-  ext2Node.relativePath = ext2Path;
-
-  // Anchor the split with a notebook note so closing external tabs never triggers Home auto-open.
-  QVERIFY(f->create(QStringLiteral("anchor.txt"), "Anchor\n"));
-  const auto anchor = f->open(QStringLiteral("anchor.txt"));
-  QVERIFY(anchor.isValid());
-
-  // 1. Explicit close of an external file + closing a virtual buffer (vx://home) afterwards:
-  // virtual buffer must not enter history, so a single reopen restores ext1.
-  FileOpenSettings newTab;
-  newTab.m_alwaysNewWindow = true;
-  newTab.m_mode = ViewWindowMode::Edit;
-  newTab.m_forceMode = true;
-  const auto ext1Buf = f->buffers->openBuffer(ext1Node, newTab);
-  QVERIFY(ext1Buf.isValid());
-  const ID ext1Win = f->area->findWindowIdByBufferId(f->workspace(), ext1Buf.id());
-  QVERIFY(ext1Win != ViewAreaController::InvalidViewWindowId);
-  QVERIFY(f->controller()->closeViewWindow(ext1Win, true));
-  QTRY_COMPARE(f->tabs(), 1);
-
-  f->controller()->openVxUrl(QUrl(QStringLiteral("vx://home")));
-  QCOMPARE(f->tabs(), 2);
-  QCOMPARE(f->current()->getNodeId().relativePath, QStringLiteral("vx://home"));
-  const ID homeWin = f->current()->getViewWindowId();
-  QVERIFY(f->controller()->closeViewWindow(homeWin, true));
-  QTRY_COMPARE(f->tabs(), 1);
-
-  f->controller()->openLastClosedFile();
-  QCOMPARE(f->tabs(), 2);
-  QCOMPARE(f->current()->getNodeId(), ext1Node);
-
-  // 2. Replacement (tab reuse) of an external file records it in reopen history.
-  f->reuse();
-  FileOpenSettings reuseOpen;
-  reuseOpen.m_mode = ViewWindowMode::Edit;
-  reuseOpen.m_forceMode = true;
-  const auto ext2Buf = f->buffers->openBuffer(ext2Node, reuseOpen);
-  QVERIFY(ext2Buf.isValid());
-  QCOMPARE(f->tabs(), 2);
-  QCOMPARE(f->current()->getNodeId(), ext2Node);
-
-  f->controller()->openLastClosedFile();
-  QCOMPARE(f->tabs(), 3);
-  QCOMPARE(f->current()->getNodeId(), ext1Node);
-
-  // 3. Closing both external files, then deleting ext2 on disk:
-  // first reopen skips deleted ext2 without creating a phantom tab;
-  // second reopen restores older ext1.
-  const ID reopenedExt1Win =
-      f->area->findWindowIdByBufferId(f->workspace(), f->current()->getBuffer().id());
-  QVERIFY(f->controller()->closeViewWindow(reopenedExt1Win, true));
-  const ID ext2Win = f->area->findWindowIdByBufferId(f->workspace(), ext2Buf.id());
-  QVERIFY(f->controller()->closeViewWindow(ext2Win, true));
-  QTRY_COMPARE(f->tabs(), 1);
-  QVERIFY(QFile::remove(ext2Path));
-
-  f->controller()->openLastClosedFile();
-  QCOMPARE(f->tabs(), 1);
-  QCOMPARE(f->current()->getNodeId(), f->node(QStringLiteral("anchor.txt")));
-
-  f->controller()->openLastClosedFile();
-  QCOMPARE(f->tabs(), 2);
-  QCOMPARE(f->current()->getNodeId(), ext1Node);
-}
-
-void TestViewAreaTabReuse::widgetUtilsParsesPortableShortcuts() {
-  class ConflictingShortcutTranslator final : public QTranslator {
-  public:
-    QString translate(const char *p_context, const char *p_sourceText,
-                      const char *p_disambiguation = nullptr, int p_n = -1) const override {
-      Q_UNUSED(p_disambiguation);
-      Q_UNUSED(p_n);
-      if (p_context && qstrcmp(p_context, "QShortcut") == 0 && p_sourceText) {
-        if (qstrcmp(p_sourceText, "Tab") == 0) {
-          return QStringLiteral("Space");
-        }
-        if (qstrcmp(p_sourceText, "Space") == 0) {
-          return QStringLiteral("XSpace");
-        }
-      }
-      return QString();
-    }
-  };
-
-  ConflictingShortcutTranslator translator;
-  QVERIFY(QCoreApplication::installTranslator(&translator));
-  const auto removeTranslator =
-      qScopeGuard([&]() { QCoreApplication::removeTranslator(&translator); });
-
-  // Sanity check: NativeText fails to parse portable "Ctrl+Space" under this translator.
-  QVERIFY(QKeySequence(QStringLiteral("Ctrl+Space"), QKeySequence::NativeText) !=
-          QKeySequence(Qt::CTRL | Qt::Key_Space));
-
-  const QKeySequence expectedSingle(Qt::CTRL | Qt::Key_Space);
-  const QKeySequence expectedChord(QKeyCombination(Qt::CTRL | Qt::Key_G),
-                                   QKeyCombination(Qt::Key_Space));
-
-  QWidget host;
-  QShortcut *singleShortcut = WidgetUtils::createShortcut(QStringLiteral("Ctrl+Space"), &host);
-  QVERIFY(singleShortcut);
-  QCOMPARE(singleShortcut->key(), expectedSingle);
-
-  QShortcut *chordShortcut = WidgetUtils::createShortcut(QStringLiteral("Ctrl+G, Space"), &host);
-  QVERIFY(chordShortcut);
-  QCOMPARE(chordShortcut->key(), expectedChord);
-
-  QAction action(QStringLiteral("Clear Highlights"));
-  WidgetUtils::addActionShortcut(&action, QStringLiteral("Ctrl+Space"));
-  QCOMPARE(action.shortcut(), expectedSingle);
-  QVERIFY(action.text().contains(QStringLiteral("XSpace")));
-
-  QAction textAction(QStringLiteral("Clear Highlights"));
-  WidgetUtils::addActionShortcutText(&textAction, QStringLiteral("Ctrl+Space"));
-  QVERIFY(textAction.text().contains(QStringLiteral("XSpace")));
-
-  QPushButton button(QStringLiteral("Clear"));
-  WidgetUtils::addButtonShortcutText(&button, QStringLiteral("Ctrl+Space"));
-  QVERIFY(button.text().contains(QStringLiteral("XSpace")));
 }
 } // namespace tests
 

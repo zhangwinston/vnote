@@ -2,12 +2,10 @@
 
 #include "../helpers/test_environment.h"
 
-#include <QAbstractItemView>
 #include <QAbstractTextDocumentLayout>
 #include <QAction>
 #include <QApplication>
 #include <QBuffer>
-#include <QCheckBox>
 #include <QChildEvent>
 #include <QClipboard>
 #include <QContextMenuEvent>
@@ -16,10 +14,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
-#include <QInputMethodEvent>
 #include <QJsonDocument>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
@@ -29,19 +25,14 @@
 #include <QPointer>
 #include <QPrinter>
 #include <QPushButton>
-#include <QQuickWidget>
-#include <QQuickWindow>
 #include <QRadioButton>
 #include <QRectF>
 #include <QScopeGuard>
-#include <QScrollBar>
 #include <QSemaphore>
 #include <QSet>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTableWidget>
-#include <QTcpServer>
-#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -88,7 +79,6 @@
 #include <core/services/notebookiogate.h>
 #include <core/services/notelinkservice.h>
 #include <core/services/syncworkqueuemanager.h>
-#include <core/services/tagcoreservice.h>
 #include <core/sessionconfig.h>
 #include <core/theme.h>
 #include <export/exporter.h>
@@ -99,12 +89,10 @@
 #include <gui/services/webviewservice.h>
 #include <vtextedit/markdownhighlighter.h>
 #include <vtextedit/markdownutils.h>
-#include <vtextedit/previewmgr.h>
 #include <vtextedit/vtextedit.h>
 #include <vxcore/vxcore.h>
 #include <widgets/commentprovider.h>
 #include <widgets/dialogs/selectdialog.h>
-#include <widgets/dialogs/settings/markdowneditorpage.h>
 #include <widgets/dialogs/tableinsertdialog.h>
 #include <widgets/editors/markdowneditor.h>
 #include <widgets/editors/markdownviewer.h>
@@ -113,8 +101,6 @@
 #include <widgets/editors/markdownwebjobhost.h>
 #include <widgets/editors/previewhelper.h>
 #include <widgets/editors/statusbar.h>
-#include <widgets/editreaddiscardaction.h>
-#include <widgets/imageviewer.h>
 #include <widgets/markdownviewwindow2.h>
 #include <widgets/outlineprovider.h>
 #include <widgets/tableinsertpopup.h>
@@ -189,10 +175,8 @@ public:
   using MarkdownViewWindow2::aboutToClose;
   using MarkdownViewWindow2::handleFindAndReplaceWidgetClosed;
   using MarkdownViewWindow2::handleFindNext;
-  using MarkdownViewWindow2::initializeViewerPage;
   using MarkdownViewWindow2::MarkdownViewWindow2;
   using MarkdownViewWindow2::printDocument;
-  using MarkdownViewWindow2::setupViewer;
   using ViewWindow2::fetchWordCountInfo;
   using ViewWindow2::isViewFullScreen;
   using ViewWindow2::onFocusGained;
@@ -342,7 +326,6 @@ private slots:
   void init();
   void cleanup();
   void obsoleteImagesRespectSavedReferencesAndAttachments();
-  void inlineTagSuggestions();
   void attachmentScanUsesLiveMarkdown_data();
   void attachmentScanUsesLiveMarkdown();
   void pasteLinkedImagesRewritesOnlyImageDestinations();
@@ -364,15 +347,10 @@ private slots:
   void sourcePositionRejectsStaleDeferred();
   void sourceLinkContextMenu_data();
   void sourceLinkContextMenu();
-  void sourceImageContextMenuAndCtrlClick();
-  void tableCellImageContextMenuAndResize();
-  void copyInPlacePreviewContextMenu();
-  void previewTogglesPersistAndRestore();
   void sourceLinksDiscardStaleTargets();
   void noteLinkOpeningReview_data();
   void noteLinkOpeningReview();
   void assistanceBeforeReader();
-  void parseToMarkdownIndicatorLifecycle();
   void sourceOnlySyntaxWithoutWebRuntime_data();
   void sourceOnlySyntaxWithoutWebRuntime();
   void mathNoteWithReadyRuntime_data();
@@ -385,8 +363,6 @@ private slots:
   void concealmentExperiencePrompt_data();
   void concealmentExperiencePrompt();
   void imagePopupCreatesOnlyRequestedSurface();
-  void imagePopupTabSwitchPreservesUpdates_data();
-  void imagePopupTabSwitchPreservesUpdates();
   void tableInsertionRoutes_data();
   void tableInsertionRoutes();
   void printUsesCurrentMode_data();
@@ -411,14 +387,9 @@ private slots:
   void legacyResourcesKeepCustomization();
   void syntaxResourceAvailability_data();
   void syntaxResourceAvailability();
-  void hiddenReaderRetainsPageAcrossHosts_data();
-  void hiddenReaderRetainsPageAcrossHosts();
   void inactiveTabPreservesDraft_data();
   void inactiveTabPreservesDraft();
   void inactiveTimeoutLivePolicy();
-  void hiddenReaderLimit();
-  void hiddenReaderLimitDefersWork_data();
-  void hiddenReaderLimitDefersWork();
   void dormantModeChanges_data();
   void dormantModeChanges();
   void inactiveReadNavigation_data();
@@ -427,11 +398,6 @@ private slots:
   void inactiveProtectedResources();
   void printAfterReaderRestoration();
   void warmViewerPoolAdoptionAndIsolation();
-  void firstReadRestoresWarmViewerScrollbars();
-  void saveAndReadReusesUnchangedDocument();
-  void readFirstTaskToggleThenSourceRevert();
-  void closeFindInEditClearsRetainedReader();
-  void changedFindInEditDoesNotRestoreOldReaderMatches();
   void editModeFirstOpenAnchorJumpWaitsForHeadings();
 
 private:
@@ -493,7 +459,6 @@ void TestMarkdownViewWindowLazy::init() {
   QVERIFY(m_config->extraDataCopyFailures().isEmpty());
   m_originalConfig = m_config->getConfig().toJson();
   markdownConfig().setEditViewMode(MarkdownEditorConfig::EditOnly);
-  markdownConfig().setInplacePreviewEnabled(true);
   markdownConfig().setAutoSectionNumberInEditModeEnabled(false);
   markdownConfig().setAutoFoldPreviewedBlocksEnabled(false);
   markdownConfig().setConcealmentMode(MarkdownEditorConfig::ConcealmentMode::None);
@@ -647,143 +612,6 @@ void TestMarkdownViewWindowLazy::showWindow(Window &p_window) {
     QTRY_VERIFY(editor && editor->getTextEdit()->hasFocus());
   }
   QCoreApplication::processEvents();
-}
-
-void TestMarkdownViewWindowLazy::inlineTagSuggestions() {
-  TagCoreService tags(m_context);
-  m_services.registerService(&tags);
-  const auto unregister =
-      qScopeGuard([this]() { m_services.registerService<TagCoreService>(nullptr); });
-  QVERIFY(tags.createTag(m_notebookId, QStringLiteral("Manual")));
-  QVERIFY(tags.createTag(m_notebookId, QStringLiteral("two words")));
-  const auto other =
-      openNote(QStringLiteral("other.md"),
-               "---\ntags: [reading, 工作计划]\n---\n#project/alpha #project/beta #Manual");
-  QVERIFY(other.isValid());
-  const auto buffer = openNote(QStringLiteral("typing.md"), "Text ");
-  QVERIFY(buffer.isValid());
-  Window window(m_services, buffer, nullptr, ViewWindowMode::Edit);
-  showWindow(window);
-  auto *editor = window.findChild<MarkdownEditor *>();
-  QVERIFY(editor);
-  auto *edit = editor->getTextEdit();
-  edit->moveCursor(QTextCursor::End);
-  QTest::keyClicks(edit, "#");
-  QTRY_VERIFY(editor->isCompletionActive());
-  auto *popup = qobject_cast<QAbstractItemView *>(QApplication::activePopupWidget());
-  QVERIFY(popup);
-  QStringList names;
-  for (int i = 0; i < popup->model()->rowCount(); ++i)
-    names.append(popup->model()->index(i, 0).data().toString());
-  QCOMPARE(names,
-           QStringList({"#Manual", "#project/alpha", "#project/beta", "#reading", "#工作计划"}));
-  QTest::keyClicks(popup, "pro");
-  QCOMPARE(edit->toPlainText(), QStringLiteral("Text #pro"));
-  QVERIFY(popup->isVisible());
-  QCOMPARE(popup->model()->rowCount(), 2);
-  const auto twoRows = popup->height();
-  QTest::keyClicks(popup, "ject/b");
-  QCOMPARE(popup->model()->rowCount(), 1);
-  QTRY_VERIFY(popup->height() < twoRows);
-  QTest::keyClick(popup, Qt::Key_Backspace);
-  QCOMPARE(popup->model()->rowCount(), 2);
-  QTRY_COMPARE(popup->height(), twoRows);
-  QTest::keyClick(popup, Qt::Key_Down);
-  QTest::keyClick(popup, Qt::Key_Tab);
-  QCOMPARE(edit->toPlainText(), QStringLiteral("Text #project/beta"));
-  edit->undo();
-  QCOMPARE(edit->toPlainText(), QStringLiteral("Text #project/"));
-  QTest::keyClick(edit, Qt::Key_Backspace);
-  QTest::keyClicks(edit, "/");
-  QTRY_VERIFY(popup->isVisible());
-  QTest::keyClick(popup, Qt::Key_Escape);
-  QCOMPARE(edit->toPlainText(), QStringLiteral("Text #project/"));
-  QTest::keyClicks(edit, " #ma");
-  QTRY_VERIFY(popup->isVisible());
-  QTest::keyClick(popup, Qt::Key_Return);
-  QVERIFY(edit->toPlainText().endsWith(QStringLiteral(" #Manual")));
-  QTest::keyClicks(edit, " #ma");
-  QTRY_VERIFY(popup->isVisible());
-  QTest::keyClick(popup, Qt::Key_Enter, Qt::KeypadModifier);
-  QVERIFY(edit->toPlainText().endsWith(QStringLiteral(" #Manual #Manual")));
-  QTest::keyClicks(edit, " #rea");
-  QTRY_VERIFY(popup->isVisible());
-  QTest::mouseClick(popup->viewport(), Qt::LeftButton, Qt::NoModifier,
-                    popup->visualRect(popup->currentIndex()).center());
-  QVERIFY(edit->toPlainText().endsWith(QStringLiteral(" #reading")));
-
-  QTest::keyClicks(edit, " #");
-  QTRY_VERIFY(popup->isVisible());
-  QInputMethodEvent preedit(QStringLiteral("gong"), {});
-  QApplication::sendEvent(edit, &preedit);
-  QVERIFY(!popup->isVisible());
-  QInputMethodEvent commit;
-  commit.setCommitString(QStringLiteral("工作"));
-  QApplication::sendEvent(edit, &commit);
-  QTRY_VERIFY(popup->isVisible());
-  QTest::keyClick(popup, Qt::Key_Down);
-  QTest::keyClick(popup, Qt::Key_Tab);
-  QVERIFY(edit->toPlainText().endsWith(QStringLiteral(" #工作计划")));
-  QVERIFY(m_notebooks->getFileInfo(m_notebookId, QStringLiteral("typing.md"))
-              .value("tags")
-              .toArray()
-              .isEmpty());
-
-  QTest::keyClicks(edit, " #pro");
-  QTest::keyClick(edit, Qt::Key_Escape);
-  QSignalSpy parsed(editor->getHighlighter(), &vte::MarkdownHighlighter::highlightCompleted);
-  QTRY_VERIFY(!parsed.isEmpty());
-  QVERIFY(!popup->isVisible());
-  QTest::keyClick(edit, Qt::Key_Return);
-  QTest::keyClicks(edit, "#");
-  QTRY_VERIFY(popup->isVisible());
-  QTest::keyClick(popup, Qt::Key_Space);
-  QVERIFY(!popup->isVisible());
-  QTest::keyClicks(edit, "Heading");
-  QVERIFY(edit->toPlainText().endsWith(QStringLiteral("\n# Heading")));
-  QTest::keyClicks(edit, " #pr");
-  QTRY_VERIFY(popup->isVisible());
-  QTest::keyClicks(popup, "z");
-  QVERIFY(!popup->isVisible());
-  QVERIFY(edit->toPlainText().endsWith(QStringLiteral(" #prz")));
-  QTest::keyClicks(edit, " #rea");
-  QTRY_VERIFY(popup->isVisible());
-  edit->moveCursor(QTextCursor::Left);
-  QVERIFY(!popup->isVisible());
-  edit->moveCursor(QTextCursor::End);
-  QTest::keyClicks(edit, " #ma");
-  QTRY_VERIFY(popup->isVisible());
-  editor->setReadOnly(true);
-  QVERIFY(!popup->isVisible());
-  editor->setReadOnly(false);
-
-  MarkdownEditorPage page(m_services);
-  page.load();
-  auto *automatic = page.findChild<QCheckBox *>(QStringLiteral("autoTagCompletionCheckBox"));
-  QVERIFY(automatic && automatic->isChecked());
-  automatic->click();
-  QVERIFY(page.save());
-  editor->updateFromConfig();
-  QTest::keyClicks(edit, " #pro");
-  parsed.clear();
-  QTRY_VERIFY(!parsed.isEmpty());
-  QVERIFY(!editor->isCompletionActive());
-  QTest::keyClicks(edit, " Tex");
-  QTest::keyClick(edit, Qt::Key_N, Qt::ControlModifier);
-  QTRY_VERIFY(editor->isCompletionActive());
-  QCOMPARE(QApplication::activePopupWidget(), popup);
-  QCOMPARE(popup->currentIndex().data().toString(), QStringLiteral("Text"));
-  QTest::keyClick(popup, Qt::Key_Return);
-  QVERIFY(edit->toPlainText().endsWith(QStringLiteral(" #pro Text")));
-  automatic->click();
-  QVERIFY(page.save());
-  editor->updateFromConfig();
-  QTest::keyClicks(edit, " #pro");
-  QTRY_VERIFY(editor->isCompletionActive());
-  QCOMPARE(QApplication::activePopupWidget(), popup);
-  QCOMPARE(popup->currentIndex().data().toString(), QStringLiteral("#project/alpha"));
-  editor->setBuffer2(nullptr);
-  QVERIFY(!popup->isVisible());
 }
 
 void TestMarkdownViewWindowLazy::pasteLinkedImagesRewritesOnlyImageDestinations() {
@@ -993,17 +821,11 @@ void TestMarkdownViewWindowLazy::highlightInReaderAndEditor() {
   QTRY_VERIFY((menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())));
   const auto items = menu->actions();
   QVERIFY(items.contains(reader->pageAction(QWebEnginePage::Copy)));
-  QAction *readerHighlight = nullptr;
   for (auto *item : items) {
-    if (item->text() == action->text()) {
-      readerHighlight = item;
-    }
+    QVERIFY(item->text() != action->text());
   }
-  QVERIFY(readerHighlight && readerHighlight->isEnabled());
-  readerHighlight->trigger();
-  if (menu) {
-    menu->close();
-  }
+  menu->close();
+  action->trigger();
   QTRY_COMPARE(provider->getComments().m_comments.size(), 1);
   const auto comment = provider->getComments().m_comments.first();
   QCOMPARE(MarkdownRangeAnchor::start(comment.m_anchor),
@@ -1021,60 +843,23 @@ void TestMarkdownViewWindowLazy::highlightInReaderAndEditor() {
   QVERIFY(!window.isModified());
   emit provider->textEditRequested(comment.m_id, QStringLiteral("review this"));
   emit provider->colorChangeRequested(comment.m_id, QStringLiteral("green"));
-  const auto readGen = reader->adapter()->documentGeneration();
   window.setMode(ViewWindowMode::Edit);
   auto *editor = window.findChild<MarkdownEditor *>();
   QVERIFY(editor && !reader->isHidden());
-  QTRY_VERIFY_WITH_TIMEOUT(reader->adapter()->documentGeneration() != readGen &&
-                               reader->adapter()->isDocumentReady(),
-                           10000);
   auto *edit = editor->getTextEdit();
   emit provider->activateRequested(comment.m_id);
   QCOMPARE(edit->textCursor().selectedText(), QStringLiteral("same"));
-  // Split-view ambiguity: select distinct text in the reader (making reader the most recent
-  // selection) while the editor still has "same" selected, then trigger Highlight from the editor
-  // context menu and verify it highlights the editor selection ("same"), not the reader selection.
-  QCOMPARE(evaluate(reader->page(), QStringLiteral(R"JS((() => {
-    const p = document.querySelector('#vx-content p');
-    const node = p.firstChild;
-    const range = document.createRange();
-    range.setStart(node, 0);
-    range.setEnd(node, 2);
-    const selection = getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    return selection.toString();
-  })())JS"))
-               .toString(),
-           QStringLiteral("前文"));
-  QTRY_VERIFY(reader->hasSelection());
   bool canCopy = false;
   bool hasHighlight = false;
-  bool highlightInSeparateGroup = false;
   QTimer driver;
   connect(&driver, &QTimer::timeout, &driver, [&] {
     auto *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
     if (!popup)
       return;
     driver.stop();
-    const auto popupActions = popup->actions();
-    QAction *choice = nullptr;
-    int highlightIdx = -1;
-    for (int i = 0; i < popupActions.size(); ++i) {
-      auto *item = popupActions.at(i);
+    for (auto *item : popup->actions()) {
       canCopy |= item->objectName() == QLatin1String("edit-copy") && item->isEnabled();
-      if (item->text() == action->text() && item->isEnabled()) {
-        hasHighlight = true;
-        highlightIdx = i;
-        choice = item;
-      }
-    }
-    highlightInSeparateGroup = highlightIdx > 0 &&
-                               popupActions.at(highlightIdx - 1)->isSeparator() &&
-                               (highlightIdx + 1 == popupActions.size() ||
-                                popupActions.at(highlightIdx + 1)->isSeparator());
-    if (choice) {
-      choice->trigger();
+      hasHighlight |= item->text() == action->text();
     }
     popup->close();
   });
@@ -1082,76 +867,7 @@ void TestMarkdownViewWindowLazy::highlightInReaderAndEditor() {
   const auto where = edit->cursorRect().center();
   QContextMenuEvent event(QContextMenuEvent::Mouse, where, edit->viewport()->mapToGlobal(where));
   QApplication::sendEvent(edit->viewport(), &event);
-  QVERIFY(canCopy && hasHighlight && highlightInSeparateGroup);
-  QTRY_COMPARE(provider->getComments().m_comments.size(), 2);
-  const auto editorComment = provider->getComments().m_comments.at(1);
-  QCOMPARE(MarkdownRangeAnchor::text(editorComment.m_anchor), QStringLiteral("same"));
-  QCOMPARE(MarkdownRangeAnchor::start(editorComment.m_anchor),
-           source.lastIndexOf(QStringLiteral("same")));
-  QVERIFY(!window.isModified());
-
-  // Reverse split-view ambiguity: select "Read" in the editor (making editor the most recent
-  // selection) while the reader still has "前文" selected, then trigger Highlight from the reader
-  // context menu and verify it highlights the reader selection ("前文").
-  edit->setTextCursor(edit->document()->find(QStringLiteral("Read")));
-  QCOMPARE(edit->textCursor().selectedText(), QStringLiteral("Read"));
-  const auto readerPoint = evaluate(reader->page(), QStringLiteral(R"JS((() => {
-    const r = getSelection().getRangeAt(0).getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];
-  })())JS"))
-                               .toList();
-  QCOMPARE(readerPoint.size(), 2);
-  auto *splitSurface = reader->focusProxy();
-  QVERIFY(splitSurface);
-  QTest::mouseClick(splitSurface, Qt::RightButton, Qt::NoModifier,
-                    QPoint(qRound(readerPoint[0].toDouble() * reader->zoomFactor()),
-                           qRound(readerPoint[1].toDouble() * reader->zoomFactor())));
-  QPointer<QMenu> splitMenu;
-  QTRY_VERIFY((splitMenu = qobject_cast<QMenu *>(QApplication::activePopupWidget())));
-  QAction *splitHighlight = nullptr;
-  for (auto *item : splitMenu->actions()) {
-    if (item->text() == action->text() && item->isEnabled()) {
-      splitHighlight = item;
-    }
-  }
-  QVERIFY(splitHighlight);
-  splitHighlight->trigger();
-  if (splitMenu) {
-    splitMenu->close();
-  }
-  QTRY_COMPARE(provider->getComments().m_comments.size(), 3);
-  const auto readerComment = provider->getComments().m_comments.at(2);
-  QCOMPARE(MarkdownRangeAnchor::text(readerComment.m_anchor), QStringLiteral("前文"));
-  QVERIFY(!window.isModified());
-
-  // Without selection in editor, Highlight is omitted from the editor context menu.
-  auto emptyCursor = edit->textCursor();
-  emptyCursor.clearSelection();
-  edit->setTextCursor(emptyCursor);
-  bool hasHighlightWithoutSelection = false;
-  QTimer noSelDriver;
-  connect(&noSelDriver, &QTimer::timeout, &noSelDriver, [&] {
-    auto *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-    if (!popup)
-      return;
-    noSelDriver.stop();
-    for (auto *item : popup->actions()) {
-      hasHighlightWithoutSelection |= item->text() == action->text();
-    }
-    popup->close();
-  });
-  noSelDriver.start(10);
-  const auto emptyWhere = edit->cursorRect().center();
-  QContextMenuEvent emptyEvent(QContextMenuEvent::Mouse, emptyWhere,
-                               edit->viewport()->mapToGlobal(emptyWhere));
-  QApplication::sendEvent(edit->viewport(), &emptyEvent);
-  QVERIFY(!hasHighlightWithoutSelection);
-
-  // Clean up the two extra split-view comments and restore selection on the first comment.
-  emit provider->deleteRequested(readerComment.m_id);
-  emit provider->deleteRequested(editorComment.m_id);
-  QCOMPARE(provider->getComments().m_comments.size(), 1);
-  emit provider->activateRequested(comment.m_id);
+  QVERIFY(canCopy && !hasHighlight);
   QCOMPARE(edit->textCursor().selectionStart(),
            edit->toPlainText().lastIndexOf(QStringLiteral("same")));
   QTRY_VERIFY(highlighted());
@@ -2061,104 +1777,6 @@ void TestMarkdownViewWindowLazy::assistanceBeforeReader() {
   QVERIFY(!firstWindow.findChild<MarkdownViewer *>());
 }
 
-void TestMarkdownViewWindowLazy::parseToMarkdownIndicatorLifecycle() {
-  const auto buffer = openNote(QStringLiteral("paste-indicator.md"), "initial\n");
-  QVERIFY(buffer.isValid());
-  Window window(m_services, buffer, nullptr, ViewWindowMode::Edit);
-  showWindow(window);
-  auto *editor = window.findChild<MarkdownEditor *>();
-  QVERIFY(editor);
-  auto *bar = window.statusBar();
-  QVERIFY(bar);
-
-  const auto findIndicator = [bar]() -> QLabel * {
-    for (auto *label : bar->findChildren<QLabel *>()) {
-      if (label->text().contains(QStringLiteral("Converting HTML to Markdown"))) {
-        return label;
-      }
-    }
-    return nullptr;
-  };
-  auto *indicator = findIndicator();
-  QVERIFY(indicator);
-  QVERIFY(!indicator->isVisible());
-
-  // 1. Pre-existing and mid-flight transient messages do not hide the indicator;
-  //    completion hides the indicator and inserts converted Markdown.
-  bar->showMessage(QStringLiteral("Existing notice"), 10000);
-  QVERIFY(bar->isMessageVisible());
-  auto *clipboard = new QMimeData();
-  clipboard->setHtml(QStringLiteral("<p><strong>pasted bold</strong></p>"));
-  clipboard->setText(QStringLiteral("pasted bold"));
-  QApplication::clipboard()->setMimeData(clipboard);
-  QVERIFY(QMetaObject::invokeMethod(editor, "parseToMarkdownAndPaste", Qt::DirectConnection));
-  QVERIFY(indicator->isVisible());
-  QVERIFY(!bar->isMessageVisible());
-  bar->showMessage(QStringLiteral("Mid-flight hover"), 10000);
-  QVERIFY(indicator->isVisible());
-  QVERIFY(!bar->isMessageVisible());
-  QTRY_VERIFY_WITH_TIMEOUT(editor->getText().contains(QStringLiteral("**pasted bold**")), 30000);
-  QVERIFY(!indicator->isVisible());
-  bar->showMessage(QString());
-
-  // 2. Switching to Read cancels pending paste indicator without error message or late insertion.
-  auto *webJobs = window.findChild<MarkdownWebJobController *>();
-  QVERIFY(webJobs);
-  auto *clipboard2 = new QMimeData();
-  clipboard2->setHtml(QStringLiteral("<p><em>cancelled paste</em></p>"));
-  clipboard2->setText(QStringLiteral("cancelled paste"));
-  QApplication::clipboard()->setMimeData(clipboard2);
-  QVERIFY(QMetaObject::invokeMethod(editor, "parseToMarkdownAndPaste", Qt::DirectConnection));
-  QVERIFY(indicator->isVisible());
-  window.setMode(ViewWindowMode::Read);
-  QVERIFY(!indicator->isVisible());
-  QVERIFY(!bar->isMessageVisible());
-  window.setMode(ViewWindowMode::Edit);
-  QVERIFY(!indicator->isVisible());
-  QTest::qWait(200);
-  QVERIFY(!editor->getText().contains(QStringLiteral("*cancelled paste*")));
-
-  // 3. Controller cancellation (invalidate) clears indicator silently without error message.
-  auto *clipboardCancel = new QMimeData();
-  clipboardCancel->setHtml(QStringLiteral("<p><em>invalidated paste</em></p>"));
-  clipboardCancel->setText(QStringLiteral("invalidated paste"));
-  QApplication::clipboard()->setMimeData(clipboardCancel);
-  QVERIFY(QMetaObject::invokeMethod(editor, "parseToMarkdownAndPaste", Qt::DirectConnection));
-  QVERIFY(indicator->isVisible());
-  webJobs->invalidate();
-  QVERIFY(!indicator->isVisible());
-  QVERIFY(!bar->isMessageVisible());
-  QVERIFY(!editor->getText().contains(QStringLiteral("*invalidated paste*")));
-
-  // 4. Stale timestamp does not clear a newer pending indicator; failure clears it
-  //    and shows the transient error message.
-  auto *clipboard3 = new QMimeData();
-  clipboard3->setHtml(QStringLiteral("<p><em>failure check</em></p>"));
-  clipboard3->setText(QStringLiteral("failure check"));
-  QApplication::clipboard()->setMimeData(clipboard3);
-  QSignalSpy requested(editor, &MarkdownEditor::htmlToMarkdownRequested);
-  QVERIFY(QMetaObject::invokeMethod(editor, "parseToMarkdownAndPaste", Qt::DirectConnection));
-  QCOMPARE(requested.count(), 1);
-  const auto activeStamp = requested.first().at(1).value<TimeStamp>();
-  QVERIFY(indicator->isVisible());
-
-  // Stale completion and failure must be ignored.
-  emit webJobs->htmlToMarkdownReady(0, activeStamp - 1, QStringLiteral("stale"));
-  QVERIFY(indicator->isVisible());
-  QVERIFY(!editor->getText().contains(QStringLiteral("stale")));
-  emit webJobs->operationFailed(QStringLiteral("markdown.htmlToMarkdown"), 0, activeStamp - 1,
-                                QStringLiteral("stale error"));
-  QVERIFY(indicator->isVisible());
-  QVERIFY(!bar->isMessageVisible());
-
-  // Matching failure clears the indicator and shows the transient error message.
-  emit webJobs->operationFailed(QStringLiteral("markdown.htmlToMarkdown"), 0, activeStamp,
-                                QStringLiteral("conversion failed"));
-  QVERIFY(!indicator->isVisible());
-  QVERIFY(bar->isMessageVisible());
-  QTRY_VERIFY_WITH_TIMEOUT(!bar->isMessageVisible(), 6000);
-}
-
 void TestMarkdownViewWindowLazy::sourceOnlySyntaxWithoutWebRuntime_data() {
   QTest::addColumn<QString>("renderer");
   QTest::addColumn<bool>("protectedNote");
@@ -2321,10 +1939,16 @@ void TestMarkdownViewWindowLazy::endpointChangeReplaysCachedMath() {
   const auto undo = editor->getTextEdit()->document()->availableUndoSteps();
   images.clear();
 
-  // Initialize an empty reader without rendering the note so the new reader cannot
-  // accidentally inherit macros from document rendering.
-  QVERIFY(window.setupViewer());
-  window.initializeViewerPage();
+  // A cancelled image request initializes an empty reader without rendering the note.
+  // The new reader therefore cannot accidentally inherit macros from document rendering.
+  QImage image(2, 2, QImage::Format_ARGB32);
+  image.fill(Qt::white);
+  QByteArray png;
+  QBuffer bytes(&png);
+  QVERIFY(bytes.open(QIODevice::WriteOnly));
+  QVERIFY(image.save(&bytes, "PNG"));
+  editor->imageViewRequested(
+      QStringLiteral("data:image/png;base64,%1").arg(QString::fromLatin1(png.toBase64())));
   auto *viewer = window.findChild<MarkdownViewer *>();
   QVERIFY(viewer);
   QStringList replayed;
@@ -2334,6 +1958,7 @@ void TestMarkdownViewWindowLazy::endpointChangeReplaysCachedMath() {
               replayed.append(p_arguments.value(QStringLiteral("source")).toString());
             }
           });
+  QTest::keyClick(editor->getTextEdit(), Qt::Key_Escape);
   QTRY_VERIFY_WITH_TIMEOUT(viewer->jobSession()->isReady(), 30000);
   QTRY_VERIFY_WITH_TIMEOUT(replayed.size() >= 2, 30000);
   QVERIFY(replayed.at(0).contains(QStringLiteral("\\def\\vxendpointmacro")));
@@ -2870,206 +2495,26 @@ void TestMarkdownViewWindowLazy::imagePopupCreatesOnlyRequestedSurface() {
   QVERIFY(image.save(&bytes, "PNG"));
   const auto url =
       QStringLiteral("data:image/png;base64,%1").arg(QString::fromLatin1(png.toBase64()));
-  auto *splitter = qobject_cast<QSplitter *>(editor->parentWidget());
-  QVERIFY(splitter);
-  const int splitterCount = splitter->count();
-  const auto splitterSizes = splitter->sizes();
   editor->imageViewRequested(url);
-  // EditOnly uses the native ImageViewer overlay and must never spin up MarkdownViewer.
-  QVERIFY(!window.findChild<MarkdownViewer *>());
-  QPointer<ImageViewer> overlay =
-      window.findChild<ImageViewer *>(QStringLiteral("markdownImageViewer"));
-  QVERIFY(overlay && overlay->isVisible());
-  QCOMPARE(splitter->count(), splitterCount);
-  QCOMPARE(splitter->sizes(), splitterSizes);
-  QVERIFY(editor->isVisible());
-  QTest::keyClick(overlay->focusProxy(), Qt::Key_Escape);
-  QTRY_VERIFY(!overlay);
-  QTRY_VERIFY(editor->getTextEdit()->hasFocus());
-  // Active/DTD SVG must be rejected by passive-image validation; passive SVG must open.
-  const auto activeSvgUrl = QStringLiteral(
-      "data:image/"
-      "svg+xml;charset=utf-8,%3C!DOCTYPE%20svg%3E%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3."
-      "org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%3E%3Cscript%2F%3E%3C%2Fsvg%3E");
-  editor->imageViewRequested(activeSvgUrl);
-  QVERIFY(!window.findChild<ImageViewer *>(QStringLiteral("markdownImageViewer")));
-  const auto passiveSvgUrl = QStringLiteral(
-      "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg"
-      "%22%20width%3D%2224%22%20height%3D%2224%22%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22"
-      "%20fill%3D%22red%22%2F%3E%3C%2Fsvg%3E");
-  editor->imageViewRequested(passiveSvgUrl);
-  QPointer<ImageViewer> svgOverlay =
-      window.findChild<ImageViewer *>(QStringLiteral("markdownImageViewer"));
-  QVERIFY(svgOverlay && svgOverlay->isVisible());
-  QTRY_VERIFY(svgOverlay->getCamera().has_value());
-  QTest::keyClick(svgOverlay->focusProxy(), Qt::Key_Escape);
-  QTRY_VERIFY(!svgOverlay);
-  // Escape must cancel a pending remote HTTP image request before it completes.
-  QTcpServer server;
-  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
-  QPointer<QTcpSocket> pendingConn;
-  QObject::connect(&server, &QTcpServer::newConnection, &server,
-                   [&]() { pendingConn = server.nextPendingConnection(); });
-  editor->imageViewRequested(
-      QStringLiteral("http://127.0.0.1:%1/slow.png").arg(server.serverPort()));
-  QTRY_VERIFY(pendingConn);
+  auto *viewer = window.findChild<MarkdownViewer *>();
+  QVERIFY(viewer);
+  QSignalSpy rendered(viewer->adapter(), &MarkdownViewerAdapter::htmlUpdated);
+  // Cancel before the initial page is ready; late acknowledgements must not open it.
   QTest::keyClick(editor->getTextEdit(), Qt::Key_Escape);
-  QCoreApplication::processEvents();
-  if (pendingConn) {
-    pendingConn->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " +
-                       QByteArray::number(png.size()) + "\r\n\r\n" + png);
-    pendingConn->flush();
-    pendingConn->disconnectFromHost();
-  }
-  QTest::qWait(100);
-  QVERIFY(!window.findChild<ImageViewer *>(QStringLiteral("markdownImageViewer")));
+  QTRY_VERIFY_WITH_TIMEOUT(viewer->jobSession()->isReady(), 30000);
+  QVERIFY(editor->isVisible());
+  QVERIFY(viewer->isHidden());
+  QSignalSpy popup(viewer->adapter(), &MarkdownViewerAdapter::imageViewStateChanged);
+  editor->imageViewRequested(url);
+  QTRY_VERIFY_WITH_TIMEOUT(viewer->isVisible() && editor->isHidden(), 10000);
+  QVERIFY(!popup.isEmpty());
+  QCOMPARE(rendered.count(), 0);
+  QTest::keyClick(viewer, Qt::Key_Escape);
+  QTRY_VERIFY(editor->isVisible() && viewer->isHidden());
+  QTRY_VERIFY(editor->getTextEdit()->hasFocus());
   QCOMPARE(editor->size(), size);
   QCOMPARE(editor->getText(), source);
   QCOMPARE(editor->getTextEdit()->document()->availableUndoSteps(), undo);
-
-  // Cold EditPreview readiness must not dismiss an already-open editor image overlay.
-  markdownConfig().setEditViewMode(MarkdownEditorConfig::EditPreview);
-  Window coldWindow(m_services, buffer, nullptr, ViewWindowMode::Edit);
-  showWindow(coldWindow);
-  auto *coldEditor = coldWindow.findChild<MarkdownEditor *>();
-  auto *coldViewer = coldWindow.findChild<MarkdownViewer *>();
-  QVERIFY(coldEditor && coldViewer);
-  coldEditor->imageViewRequested(url);
-  QPointer<ImageViewer> coldOverlay =
-      coldWindow.findChild<ImageViewer *>(QStringLiteral("markdownImageViewer"));
-  QVERIFY(coldOverlay && coldOverlay->isVisible());
-  QTRY_VERIFY_WITH_TIMEOUT(coldViewer->adapter()->isDocumentReady(), 30000);
-  QVERIFY(coldOverlay && coldOverlay->isVisible());
-  // A delayed reader callback must not close or replace an already-open overlay.
-  QSignalSpy readerImageSpy(coldViewer->adapter(), &RenderedDocumentAdapter::imageViewRequested);
-  coldViewer->adapter()->openImageView(coldViewer->adapter()->documentGeneration(), url);
-  QCOMPARE(readerImageSpy.size(), 1);
-  QVERIFY(coldOverlay && coldOverlay->isVisible());
-  QCOMPARE(coldWindow.findChild<ImageViewer *>(QStringLiteral("markdownImageViewer")),
-           coldOverlay.data());
-  QSignalSpy invalidatedSpy(coldViewer->adapter(), &RenderedDocumentAdapter::imageViewInvalidated);
-  QTest::keyClick(coldOverlay->focusProxy(), Qt::Key_Escape);
-  QTRY_VERIFY(!coldOverlay);
-  QVERIFY(invalidatedSpy.size() >= 1);
-  // A stale reader callback carrying an earlier epoch must not abort a newer pending HTTP download.
-  const quint64 staleEpoch = coldViewer->adapter()->imageViewEpoch();
-  QTcpServer raceServer;
-  QVERIFY(raceServer.listen(QHostAddress::LocalHost, 0));
-  QPointer<QTcpSocket> raceConn;
-  QObject::connect(&raceServer, &QTcpServer::newConnection, &raceServer,
-                   [&]() { raceConn = raceServer.nextPendingConnection(); });
-  coldEditor->imageViewRequested(
-      QStringLiteral("http://127.0.0.1:%1/race.png").arg(raceServer.serverPort()));
-  QTRY_VERIFY(raceConn);
-  QSignalSpy staleReaderSpy(coldViewer->adapter(), &RenderedDocumentAdapter::imageViewRequested);
-  coldViewer->adapter()->openImageView(coldViewer->adapter()->documentGeneration(), url, QString(),
-                                       static_cast<qint64>(staleEpoch));
-  QCOMPARE(staleReaderSpy.size(), 0);
-  QVERIFY(!coldWindow.findChild<ImageViewer *>(QStringLiteral("markdownImageViewer")));
-  raceConn->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " +
-                  QByteArray::number(png.size()) + "\r\n\r\n" + png);
-  raceConn->flush();
-  raceConn->disconnectFromHost();
-  QTRY_VERIFY(coldWindow.findChild<ImageViewer *>(QStringLiteral("markdownImageViewer")));
-  QPointer<ImageViewer> downloadedOverlay =
-      coldWindow.findChild<ImageViewer *>(QStringLiteral("markdownImageViewer"));
-  QVERIFY(downloadedOverlay && downloadedOverlay->isVisible());
-  QTest::keyClick(downloadedOverlay->focusProxy(), Qt::Key_Escape);
-  QTRY_VERIFY(!downloadedOverlay);
-  markdownConfig().setEditViewMode(MarkdownEditorConfig::EditOnly);
-}
-
-void TestMarkdownViewWindowLazy::imagePopupTabSwitchPreservesUpdates_data() {
-  QTest::addColumn<int>("mode");
-  QTest::newRow("EditOnly") << 0;
-  QTest::newRow("EditPreview") << 1;
-  QTest::newRow("Read") << 2;
-}
-
-void TestMarkdownViewWindowLazy::imagePopupTabSwitchPreservesUpdates() {
-  QFETCH(int, mode);
-  const bool preview = mode == 1;
-  const bool readOnly = mode == 2;
-  markdownConfig().setEditViewMode(preview ? MarkdownEditorConfig::EditPreview
-                                           : MarkdownEditorConfig::EditOnly);
-  const auto buffer = openNote(QStringLiteral("tab-image.md"), QByteArrayLiteral("# Tab image\n"));
-  QVERIFY(buffer.isValid());
-  QTabWidget tabs;
-  tabs.resize(1000, 700);
-  auto *other = new QWidget(&tabs);
-  tabs.addTab(other, QStringLiteral("other"));
-  auto *window =
-      new Window(m_services, buffer, &tabs, readOnly ? ViewWindowMode::Read : ViewWindowMode::Edit);
-  tabs.addTab(window, QStringLiteral("tab-image.md"));
-  tabs.setCurrentWidget(window);
-  tabs.show();
-  QCoreApplication::processEvents();
-
-  QImage image(48, 24, QImage::Format_ARGB32);
-  image.fill(Qt::red);
-  QByteArray png;
-  QBuffer bytes(&png);
-  QVERIFY(bytes.open(QIODevice::WriteOnly));
-  QVERIFY(image.save(&bytes, "PNG"));
-  const auto url =
-      QStringLiteral("data:image/png;base64,%1").arg(QString::fromLatin1(png.toBase64()));
-
-  auto *editor = window->findChild<MarkdownEditor *>();
-  auto *viewer = window->findChild<MarkdownViewer *>();
-  if (readOnly) {
-    QVERIFY(viewer);
-    QTRY_VERIFY_WITH_TIMEOUT(viewer->adapter()->isDocumentReady(), 30000);
-    // Dispatch a real JS double-click on a cold reader whose native epoch may already be > 0.
-    viewer->page()->runJavaScript(
-        QStringLiteral("(() => {"
-                       "  const img = document.createElement('img');"
-                       "  img.src = '%1';"
-                       "  document.body.appendChild(img);"
-                       "  window.vxImageViewer.setupIMGToView(img);"
-                       "  img.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));"
-                       "})()")
-            .arg(url));
-    QTRY_VERIFY_WITH_TIMEOUT(
-        window->findChild<ImageViewer *>(QStringLiteral("markdownImageViewer")), 10000);
-  } else {
-    QVERIFY(editor);
-    if (preview) {
-      QVERIFY(viewer);
-      QTRY_VERIFY_WITH_TIMEOUT(viewer->adapter()->isReady(), 30000);
-    }
-    editor->imageViewRequested(url);
-  }
-
-  QPointer<ImageViewer> overlay =
-      window->findChild<ImageViewer *>(QStringLiteral("markdownImageViewer"));
-  QVERIFY(overlay && overlay->isVisible());
-  QWidget *pane = editor ? static_cast<QWidget *>(editor) : static_cast<QWidget *>(viewer);
-  auto *splitter = qobject_cast<QSplitter *>(pane->parentWidget());
-  QVERIFY(splitter);
-
-  tabs.setCurrentWidget(other);
-  QCoreApplication::processEvents();
-  QTRY_VERIFY(!overlay);
-  tabs.setCurrentWidget(window);
-  QCoreApplication::processEvents();
-
-  QVERIFY(!splitter->testAttribute(Qt::WA_ForceUpdatesDisabled));
-  QVERIFY(splitter->updatesEnabled());
-  if (readOnly) {
-    QVERIFY(viewer->isVisible());
-    QVERIFY(viewer->updatesEnabled());
-  } else {
-    QVERIFY(editor->isVisible());
-    QVERIFY(editor->updatesEnabled());
-    QVERIFY(editor->getTextEdit()->updatesEnabled());
-    QCOMPARE(viewer != nullptr && viewer->isVisible(), preview);
-    if (preview) {
-      QVERIFY(viewer->updatesEnabled());
-    } else {
-      QVERIFY(!window->findChild<MarkdownViewer *>());
-      QCOMPARE(editor->width(), splitter->contentsRect().width());
-    }
-  }
 }
 
 void TestMarkdownViewWindowLazy::printUsesCurrentMode_data() {
@@ -3887,37 +3332,28 @@ void TestMarkdownViewWindowLazy::nativeSyntaxHtmlExport_independentSyntaxBackgro
   QTest::addColumn<bool>("looseCss");
   QTest::addColumn<bool>("preCaptureSnapshot");
   QTest::addColumn<QString>("syntaxTheme");
-  QTest::addColumn<bool>("translucentNativeBg");
   QTest::addColumn<QString>("expectedBg");
-  QTest::addColumn<QString>("expectedInitialFallbackBg");
   QTest::newRow("light-rendering-dark-syntax")
       << QStringLiteral("pure") << QString() << QStringLiteral("pure") << false << true
-      << QStringLiteral("Breeze Dark") << false << QStringLiteral("rgb(35, 38, 41)") << QString();
+      << QStringLiteral("Breeze Dark") << QStringLiteral("rgb(35, 38, 41)");
   QTest::newRow("dark-rendering-light-syntax")
       << QStringLiteral("moonlight") << QString() << QStringLiteral("moonlight") << false << true
-      << QStringLiteral("Catppuccin Latte") << false << QStringLiteral("rgb(239, 241, 245)")
-      << QString();
+      << QStringLiteral("Catppuccin Latte") << QStringLiteral("rgb(239, 241, 245)");
   QTest::newRow("different-rendering-follow-current")
       << QStringLiteral("pure") << QString() << QStringLiteral("moonlight") << false << true
-      << QString() << false << QStringLiteral("rgb(239, 241, 245)") << QString();
+      << QString() << QStringLiteral("rgb(239, 241, 245)");
   QTest::newRow("direct-render-different-rendering-no-snapshot")
       << QStringLiteral("pure") << QString() << QStringLiteral("moonlight") << false << false
-      << QString() << false << QStringLiteral("rgb(239, 241, 245)") << QString();
+      << QString() << QStringLiteral("rgb(239, 241, 245)");
   QTest::newRow("loose-css-dark-syntax")
       << QStringLiteral("pure") << QString() << QString() << true << true
-      << QStringLiteral("Breeze Dark") << false << QStringLiteral("rgb(35, 38, 41)") << QString();
+      << QStringLiteral("Breeze Dark") << QStringLiteral("rgb(35, 38, 41)");
   QTest::newRow("mid-batch-theme-switch")
       << QStringLiteral("pure") << QStringLiteral("moonlight") << QStringLiteral("moonlight")
-      << false << true << QString() << false << QStringLiteral("rgb(239, 241, 245)") << QString();
+      << false << true << QString() << QStringLiteral("rgb(239, 241, 245)");
   QTest::newRow("matched-current-theme")
       << QStringLiteral("moonlight") << QString() << QString() << false << true << QString()
-      << false << QStringLiteral("rgb(45, 50, 59)") << QStringLiteral("rgb(51, 56, 66)");
-  QTest::newRow("matched-pure-theme")
-      << QStringLiteral("pure") << QString() << QString() << false << true << QString() << false
-      << QStringLiteral("rgb(245, 245, 245)") << QStringLiteral("rgb(239, 241, 245)");
-  QTest::newRow("matched-translucent-native-bg")
-      << QStringLiteral("pure") << QString() << QString() << false << true << QString() << true
-      << QStringLiteral("rgb(245, 245, 245)") << QStringLiteral("rgba(171, 205, 239, 0.5)");
+      << QStringLiteral("rgb(45, 50, 59)");
 }
 
 void TestMarkdownViewWindowLazy::nativeSyntaxHtmlExport_independentSyntaxBackground() {
@@ -3927,9 +3363,7 @@ void TestMarkdownViewWindowLazy::nativeSyntaxHtmlExport_independentSyntaxBackgro
   QFETCH(bool, looseCss);
   QFETCH(bool, preCaptureSnapshot);
   QFETCH(QString, syntaxTheme);
-  QFETCH(bool, translucentNativeBg);
   QFETCH(QString, expectedBg);
-  QFETCH(QString, expectedInitialFallbackBg);
 
   m_theme->switchTheme(activeTheme);
   markdownConfig().setCodeBlockLineNumberEnabled(false);
@@ -3965,27 +3399,7 @@ void TestMarkdownViewWindowLazy::nativeSyntaxHtmlExport_independentSyntaxBackgro
             .filePath(QStringLiteral("data/extra/themes/%1/web.css").arg(renderingTheme));
   }
   request.options.m_syntaxHighlightTheme = syntaxTheme;
-  if (translucentNativeBg) {
-    const QString themePath = output.filePath(QStringLiteral("translucent-bg.theme"));
-    QFile themeFile(themePath);
-    QVERIFY(themeFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
-    themeFile.write(R"json({
-      "metadata": { "name": "Translucent Bg Fixture", "revision": 1 },
-      "text-styles": { "Normal": { "text-color": "#222222" } },
-      "editor-colors": {
-        "background-color": "#80abcdef",
-        "selection": "#123456",
-        "icon-border": "#eeeeee",
-        "line-numbers": "#777777",
-        "separator": "#999999"
-      }
-    })json");
-    themeFile.close();
-    const auto snapshot = vte::SyntaxHighlighting::resolveTheme(themePath, false);
-    QVERIFY(snapshot.isValid());
-    request.options.m_syntaxHighlighting = QSharedPointer<ExportSyntaxHighlighting>::create(
-        snapshot, m_theme->getFile(Theme::File::WebStyleSheet));
-  } else if (preCaptureSnapshot) {
+  if (preCaptureSnapshot) {
     QString diagnostic;
     request.options.m_syntaxHighlighting = ExportSyntaxHighlighting::capture(
         m_services, request.options.m_syntaxHighlightTheme, diagnostic);
@@ -4030,59 +3444,6 @@ void TestMarkdownViewWindowLazy::nativeSyntaxHtmlExport_independentSyntaxBackgro
   }
   QCOMPARE(dom.value(QStringLiteral("preBg")).toString(), expectedBg);
   QCOMPARE(dom.value(QStringLiteral("codeBg")).toString(), expectedBg);
-  // Modern reset semantics: setting --vx-code-block-bg: initial must still fall back to the
-  // native syntax theme background rather than the web theme background.
-  if (!expectedInitialFallbackBg.isEmpty()) {
-    const auto resetDom =
-        QJsonDocument::fromJson(evaluate(&page, QStringLiteral(R"JS(JSON.stringify((() => {
-      document.body.style.setProperty('--vx-code-block-bg', 'initial');
-      const pre = document.querySelector('pre.vx-codeblock');
-      const code = pre ? pre.querySelector('code') : null;
-      return {
-        preBg: pre ? getComputedStyle(pre).backgroundColor : '',
-        codeBg: code ? getComputedStyle(code).backgroundColor : ''
-      };
-    })()))JS"))
-                                    .toString()
-                                    .toUtf8())
-            .object();
-    QCOMPARE(resetDom.value(QStringLiteral("preBg")).toString(), expectedInitialFallbackBg);
-    QCOMPARE(resetDom.value(QStringLiteral("codeBg")).toString(), expectedInitialFallbackBg);
-  }
-  // Legacy WebKit (wkhtmltopdf) compatibility: no 8-digit hex in syntax rules, and stripping
-  // CSS custom-property declarations must still paint the expected concrete background color.
-  QFile exportedFile(outputFile);
-  QVERIFY(exportedFile.open(QIODevice::ReadOnly));
-  QString legacyHtml = QString::fromUtf8(exportedFile.readAll());
-  exportedFile.close();
-  QVERIFY(!QRegularExpression(QStringLiteral("pre\\.vx-codeblock[^}]*#[0-9a-fA-F]{8}\\b"))
-               .match(legacyHtml)
-               .hasMatch());
-  legacyHtml.replace(
-      QRegularExpression(QStringLiteral("background-color\\s*:\\s*var\\([^;{}]+\\);?")), QString());
-  const auto legacyFile = output.filePath(QStringLiteral("legacy-wkhtmltopdf.html"));
-  QFile legacyOut(legacyFile);
-  QVERIFY(legacyOut.open(QIODevice::WriteOnly | QIODevice::Truncate));
-  legacyOut.write(legacyHtml.toUtf8());
-  legacyOut.close();
-  QSignalSpy legacyLoaded(&page, &QWebEnginePage::loadFinished);
-  page.load(QUrl::fromLocalFile(legacyFile));
-  QTRY_COMPARE_WITH_TIMEOUT(legacyLoaded.count(), 1, 10000);
-  QVERIFY(legacyLoaded.first().first().toBool());
-  const auto legacyDom =
-      QJsonDocument::fromJson(evaluate(&page, QStringLiteral(R"JS(JSON.stringify((() => {
-    const pre = document.querySelector('pre.vx-codeblock');
-    const code = pre ? pre.querySelector('code') : null;
-    return {
-      preBg: pre ? getComputedStyle(pre).backgroundColor : '',
-      codeBg: code ? getComputedStyle(code).backgroundColor : ''
-    };
-  })()))JS"))
-                                  .toString()
-                                  .toUtf8())
-          .object();
-  QCOMPARE(legacyDom.value(QStringLiteral("preBg")).toString(), expectedBg);
-  QCOMPARE(legacyDom.value(QStringLiteral("codeBg")).toString(), expectedBg);
 }
 
 void TestMarkdownViewWindowLazy::nativeSyntaxHtmlExportFailure() {
@@ -4371,71 +3732,6 @@ void TestMarkdownViewWindowLazy::protectedLockWithoutReader() {
   QCOMPARE(webViewCount(), previousViews);
 }
 
-void TestMarkdownViewWindowLazy::hiddenReaderRetainsPageAcrossHosts_data() {
-  QTest::addColumn<bool>("preview");
-  QTest::newRow("Read") << false;
-  QTest::newRow("Live Preview") << true;
-}
-
-void TestMarkdownViewWindowLazy::hiddenReaderRetainsPageAcrossHosts() {
-  QFETCH(bool, preview);
-  markdownConfig().setEditViewMode(MarkdownEditorConfig::EditPreview);
-  const auto buffer = openNote(QStringLiteral("moving.md"), QByteArrayLiteral("# Moving reader\n"));
-  QVERIFY(buffer.isValid());
-  QTabWidget first, second;
-  QWidget firstOther, secondOther;
-  first.addTab(&firstOther, QStringLiteral("Other"));
-  second.addTab(&secondOther, QStringLiteral("Other"));
-  Window window(m_services, buffer, &first, preview ? ViewWindowMode::Edit : ViewWindowMode::Read);
-  first.addTab(&window, QStringLiteral("Note"));
-  first.setCurrentWidget(&window);
-  first.resize(1000, 720);
-  first.show();
-  // Switch away immediately, without waiting for the cold reader's JavaScript handshake.
-  first.setCurrentWidget(&firstOther);
-  first.setCurrentWidget(&window);
-  QVERIFY(QTest::qWaitForWindowExposed(&first));
-  QPointer<MarkdownViewer> viewer = window.findChild<MarkdownViewer *>();
-  QVERIFY(waitForRenderedHeading(viewer, QStringLiteral("Moving reader")));
-  QPointer<QWebEnginePage> page = viewer->page();
-  const auto sentinel = QStringLiteral("window.__readerState");
-  QCOMPARE(evaluate(page, sentinel + QStringLiteral(" = 42")).toInt(), 42);
-
-  const auto currentScene = [&viewer]() {
-    auto *quick = viewer ? viewer->findChild<QQuickWidget *>(Qt::FindDirectChildrenOnly) : nullptr;
-    return quick ? quick->quickWindow() : nullptr;
-  };
-  for (auto *host : {&first, &second}) {
-    if (host == &second) {
-      first.removeTab(first.indexOf(&window));
-      second.addTab(&window, QStringLiteral("Note"));
-      second.setCurrentWidget(&window);
-      second.resize(1000, 720);
-      second.show();
-      QVERIFY(QTest::qWaitForWindowExposed(&second));
-    }
-    QVERIFY(viewer && viewer->isVisible());
-    QPointer<QQuickWindow> scene = currentScene();
-    // A software backend may not have a render hardware interface to invalidate.
-    const bool hasRhi = scene && scene->rhi();
-    if (hasRhi) {
-      QTRY_VERIFY(scene && scene->isSceneGraphInitialized());
-    }
-    host->setCurrentIndex(0);
-    if (hasRhi) {
-      QTRY_VERIFY(!scene || !scene->isSceneGraphInitialized());
-    }
-    host->setCurrentWidget(&window);
-    QVERIFY(viewer && page && viewer->page() == page);
-    QVERIFY(waitForRenderedHeading(viewer, QStringLiteral("Moving reader")));
-    QCOMPARE(evaluate(page, sentinel).toInt(), 42);
-    if (hasRhi) {
-      scene = currentScene();
-      QTRY_VERIFY(scene && scene->isSceneGraphInitialized());
-    }
-  }
-}
-
 void TestMarkdownViewWindowLazy::inactiveTabPreservesDraft_data() {
   QTest::addColumn<bool>("preview");
   QTest::newRow("Read") << false;
@@ -4594,138 +3890,6 @@ void TestMarkdownViewWindowLazy::inactiveTimeoutLivePolicy() {
   QTRY_VERIFY(unshownTimer->isActive());
   QVERIFY(expireHiddenReader(neverShown));
   QVERIFY(!unshownReader);
-}
-
-void TestMarkdownViewWindowLazy::hiddenReaderLimit() {
-  MarkdownViewerPool pool(m_services);
-  m_services.registerService(&pool);
-  const auto unregister =
-      qScopeGuard([&]() { m_services.registerService<MarkdownViewerPool>(nullptr); });
-  markdownConfig().setInactiveReaderTimeoutMinutes(5);
-  const auto buffer = openNote(QStringLiteral("recent.md"), QByteArrayLiteral("# Recent\n"));
-  const auto secret = openProtectedNote(QByteArrayLiteral("# Private\n"));
-  QVERIFY(buffer.isValid() && secret.isValid() && secret.isEncrypted());
-
-  // Distinct views of the same buffer, including a visible sibling in a separate host.
-  Window visible(m_services, buffer), first(m_services, buffer), second(m_services, buffer),
-      third(m_services, buffer), protectedTab(m_services, secret);
-  for (auto *view : {&visible, &first, &second, &third, &protectedTab}) {
-    showWindow(*view);
-    QVERIFY(waitForRenderedHeading(view->findChild<MarkdownViewer *>(),
-                                   view == &protectedTab ? QStringLiteral("Private")
-                                                         : QStringLiteral("Recent")));
-  }
-  QPointer<MarkdownViewer> active = visible.findChild<MarkdownViewer *>();
-  QPointer<MarkdownViewer> a = first.findChild<MarkdownViewer *>();
-  QPointer<MarkdownViewer> b = second.findChild<MarkdownViewer *>();
-  QPointer<MarkdownViewer> c = third.findChild<MarkdownViewer *>();
-  QPointer<MarkdownViewer> isolated = protectedTab.findChild<MarkdownViewer *>();
-  first.hide();
-  protectedTab.hide();
-  second.hide();
-  QCoreApplication::sendPostedEvents(&pool, QEvent::MetaCall);
-  QVERIFY(active && a && b && c && isolated);
-
-  // Hide-before-show is one switch, not a reason to evict its destination.
-  third.hide();
-  first.show();
-  QCoreApplication::sendPostedEvents(&pool, QEvent::MetaCall);
-  QVERIFY(active && a && b && c && isolated);
-  first.hide();
-  QTRY_VERIFY(!b);
-  QVERIFY(active && a && c && isolated);
-  second.show();
-  QVERIFY(waitForRenderedHeading(second.findChild<MarkdownViewer *>(), QStringLiteral("Recent")));
-  b = second.findChild<MarkdownViewer *>();
-
-  // Opt out while a trim is queued; restoring the setting must keep the original recency.
-  second.hide();
-  markdownConfig().setInactiveReaderTimeoutMinutes(0);
-  for (auto *view : {&second, &first, &third}) {
-    view->handleEditorConfigChange();
-  }
-  QCoreApplication::sendPostedEvents(&pool, QEvent::MetaCall);
-  QVERIFY(active && a && b && c && isolated);
-  markdownConfig().setInactiveReaderTimeoutMinutes(5);
-  for (auto *view : {&first, &second, &third}) {
-    view->handleEditorConfigChange();
-  }
-  QTRY_VERIFY(!c);
-  QVERIFY(active && a && b && isolated);
-  QVERIFY(expireHiddenReader(first));
-  QVERIFY(!a && active && b && isolated);
-  QVERIFY(expireHiddenReader(protectedTab));
-  QVERIFY(!isolated);
-}
-
-void TestMarkdownViewWindowLazy::hiddenReaderLimitDefersWork_data() {
-  QTest::addColumn<bool>("printing");
-  QTest::newRow("paste") << false;
-  QTest::newRow("printing") << true;
-}
-
-void TestMarkdownViewWindowLazy::hiddenReaderLimitDefersWork() {
-  QFETCH(bool, printing);
-  MarkdownViewerPool pool(m_services);
-  m_services.registerService(&pool);
-  const auto unregister =
-      qScopeGuard([&]() { m_services.registerService<MarkdownViewerPool>(nullptr); });
-  markdownConfig().setInactiveReaderTimeoutMinutes(5);
-  markdownConfig().setEditViewMode(MarkdownEditorConfig::EditPreview);
-  const auto buffer = openNote(QStringLiteral("busy.md"), QByteArrayLiteral("# Busy reader\n"));
-  const auto other = openNote(QStringLiteral("other.md"), QByteArrayLiteral("# Other\n"));
-  QVERIFY(buffer.isValid() && other.isValid());
-  Window second(m_services, other), third(m_services, other);
-  Window first(m_services, buffer, nullptr, printing ? ViewWindowMode::Read : ViewWindowMode::Edit);
-  showWindow(second);
-  showWindow(third);
-  showWindow(first);
-  QPointer<MarkdownViewer> reader = first.findChild<MarkdownViewer *>();
-  QVERIFY(waitForRenderedHeading(reader, QStringLiteral("Busy reader")));
-  bool survived = false;
-  const auto hideUnderPressure = [&]() {
-    first.hide();
-    second.hide();
-    third.hide();
-    QCoreApplication::sendPostedEvents(&pool, QEvent::MetaCall);
-    survived = !reader.isNull();
-  };
-  if (printing) {
-    const auto output = m_directory.filePath(QStringLiteral("busy-reader.pdf"));
-    auto printer = QSharedPointer<QPrinter>::create();
-    printer->setOutputFormat(QPrinter::PdfFormat);
-    printer->setOutputFileName(output);
-    QSignalSpy printed(reader, &MarkdownViewer::printFinished);
-    // The window's earlier workFinished connection dispatches print() before this hide.
-    connect(reader->adapter(), &MarkdownViewerAdapter::workFinished, &first, hideUnderPressure,
-            Qt::SingleShotConnection);
-    first.printDocument(printer);
-    QTRY_COMPARE_WITH_TIMEOUT(printed.count(), 1, 30000);
-    QVERIFY(survived && printed.first().first().toBool());
-    QPdfDocument pdf;
-    QCOMPARE(pdf.load(output), QPdfDocument::Error::None);
-    QTRY_VERIFY(!reader);
-  } else {
-    auto *editor = first.findChild<MarkdownEditor *>();
-    QVERIFY(editor);
-    const auto original = editor->getText();
-    auto *clipboard = new QMimeData();
-    clipboard->setHtml(QStringLiteral("<p><strong>pending paste</strong></p>"));
-    QApplication::clipboard()->setMimeData(clipboard);
-    QVERIFY(QMetaObject::invokeMethod(editor, "parseToMarkdownAndPaste", Qt::DirectConnection));
-    hideUnderPressure();
-    QVERIFY(survived);
-    QTRY_VERIFY_WITH_TIMEOUT(editor->getText().contains(QStringLiteral("**pending paste**")),
-                             30000);
-    QTRY_VERIFY(!reader);
-    QVERIFY(first.isModified());
-    first.show();
-    QVERIFY(waitForRenderedHeading(first.findChild<MarkdownViewer *>(),
-                                   QStringLiteral("pending paste")));
-    editor->getTextEdit()->document()->undo();
-    QCOMPARE(editor->getText(), original);
-  }
-  QVERIFY(second.findChild<MarkdownViewer *>() && third.findChild<MarkdownViewer *>());
 }
 
 void TestMarkdownViewWindowLazy::dormantModeChanges_data() {
@@ -5299,176 +4463,6 @@ void TestMarkdownViewWindowLazy::warmViewerPoolAdoptionAndIsolation() {
   QVERIFY(!pool->hasSpare());
 }
 
-void TestMarkdownViewWindowLazy::firstReadRestoresWarmViewerScrollbars() {
-  MarkdownViewerPool pool(m_services);
-  m_services.registerService(&pool);
-  const auto unregister =
-      qScopeGuard([&]() { m_services.registerService<MarkdownViewerPool>(nullptr); });
-  const auto note = openNote(QStringLiteral("first-read.md"), longNote());
-  Window window(m_services, note, nullptr, ViewWindowMode::Edit);
-  showWindow(window);
-  QVERIFY(!window.findChild<MarkdownViewer *>());
-
-  pool.scheduleWarmUp(0);
-  QTRY_VERIFY_WITH_TIMEOUT(pool.isSpareReady(), 15000);
-  QPointer<MarkdownViewer> spare = pool.spareForTesting();
-  QVERIFY(
-      evaluate(spare->page(), QStringLiteral("innerWidth === document.documentElement.clientWidth"))
-          .toBool());
-
-  window.setMode(ViewWindowMode::Read);
-  auto *viewer = window.findChild<MarkdownViewer *>();
-  QVERIFY(viewer && viewer == spare);
-  QVERIFY(waitForRenderedHeading(viewer, QStringLiteral("Section 35")));
-  QVERIFY(viewer->settings()->testAttribute(QWebEngineSettings::ShowScrollBars));
-#ifdef Q_OS_WIN
-  // Pure uses a non-overlay scrollbar on Windows, where the stale thumb was visible.
-  QTRY_VERIFY(
-      evaluate(viewer->page(), QStringLiteral("innerWidth > document.documentElement.clientWidth"))
-          .toBool());
-#endif
-  QVERIFY(evaluate(viewer->page(), QStringLiteral("window.scrollTo(0, 200); window.scrollY > 0"))
-              .toBool());
-}
-
-void TestMarkdownViewWindowLazy::saveAndReadReusesUnchangedDocument() {
-  const auto note = openNote(QStringLiteral("save-read.md"),
-                             "[^a]: # Footnote\r\n\r\n# Body\r\n\r\n- [ ] Task\r\n\r\nUse[^a]\r\n");
-  Window window(m_services, note, nullptr, ViewWindowMode::Edit);
-  showWindow(window);
-  auto *action = window.findChild<EditReadDiscardAction *>();
-  QVERIFY(action);
-  action->trigger();
-  auto *reader = window.findChild<MarkdownViewer *>();
-  QVERIFY(reader && waitForRenderedHeading(reader, QStringLiteral("Body")));
-  auto *adapter = reader->adapter();
-  const auto generation = adapter->documentGeneration();
-  auto *editor = window.findChild<MarkdownEditor *>();
-  auto *native = window.findChild<MarkdownRenderController *>();
-  QVERIFY(editor && native);
-  QSignalSpy renders(native, &MarkdownRenderController::rendered);
-  struct ReaderViewport : QObject {
-    QSize sizeOnShow;
-    bool pageVisible = false;
-    bool eventFilter(QObject *p_object, QEvent *p_event) override {
-      if (p_event->type() == QEvent::Show) {
-        auto *viewer = static_cast<MarkdownViewer *>(p_object);
-        sizeOnShow = viewer->size();
-        pageVisible = viewer->page()->isVisible();
-      }
-      return false;
-    }
-  } viewport;
-  reader->installEventFilter(&viewport);
-  for (int i = 0; i < 2; ++i) {
-    action->trigger();
-    QVERIFY2(native->isCurrent(generation), "Entering EditOnly retired a completed document");
-    QCOMPARE(window.getMode(), ViewWindowMode::Edit);
-    viewport.sizeOnShow = {};
-    viewport.pageVisible = false;
-    QTRY_VERIFY(!m_buffers->isSaveQueueBusy(note.id()));
-    action->trigger();
-    QCOMPARE(window.getMode(), ViewWindowMode::Read);
-    QVERIFY(!viewport.sizeOnShow.isEmpty());
-    QCOMPARE(viewport.sizeOnShow, reader->size());
-    QVERIFY(viewport.pageVisible);
-    QVERIFY2(native->isCurrent(generation), i ? "Task round trip" : "Clean round trip");
-    QCOMPARE(adapter->documentGeneration(), generation);
-    const auto provider = window.getOutlineProvider();
-    const auto outline = provider->getOutline();
-    QVERIFY(outline);
-    QCOMPARE(outline->m_headings.size(), 2);
-    QCOMPARE(outline->m_headings.first().m_name, QStringLiteral("Body"));
-    QSignalSpy jump(adapter, &MarkdownViewerAdapter::anchorScrollRequested);
-    emit provider->headingClicked(1);
-    QCOMPARE(jump.size(), 1);
-    QCOMPARE(jump.first().first().toString(), adapter->getHeadings().last().m_anchor);
-    if (i == 0) {
-      QVERIFY(evaluate(reader->page(),
-                       QStringLiteral(
-                           "document.querySelector('.task-list-item-checkbox').click(); true"))
-                  .toBool());
-      QTRY_VERIFY(editor->getText().contains(QStringLiteral("[x] Task")));
-    }
-  }
-  QCOMPARE(renders.size(), 0);
-  action->trigger();
-  appendDraft(editor, QStringLiteral("\n# Updated\n"));
-  action->trigger();
-  QVERIFY(waitForRenderedHeading(reader, QStringLiteral("Updated")));
-  QVERIFY(adapter->documentGeneration() != generation);
-  QTRY_VERIFY(!m_buffers->isSaveQueueBusy(note.id()));
-}
-
-void TestMarkdownViewWindowLazy::readFirstTaskToggleThenSourceRevert() {
-  const auto note = openNote(QStringLiteral("revert-task.md"), "# Tasks\n\n- [ ] item\n");
-  Window window(m_services, note, nullptr, ViewWindowMode::Read);
-  showWindow(window);
-  auto *viewer = window.findChild<MarkdownViewer *>();
-  QVERIFY(viewer && waitForRenderedHeading(viewer, QStringLiteral("Tasks")));
-  QVERIFY(!window.findChild<MarkdownEditor *>());
-  const auto generation = viewer->adapter()->documentGeneration();
-  const auto checkbox = QStringLiteral("document.querySelector('input[type=checkbox]')");
-  evaluate(viewer->page(), checkbox + QStringLiteral(".click()"));
-  QTRY_VERIFY(window.getLatestContent().contains(QStringLiteral("[x] item")));
-  window.setMode(ViewWindowMode::Edit);
-  auto *editor = window.findChild<MarkdownEditor *>();
-  QVERIFY(editor);
-  auto cursor = editor->document()->find(QStringLiteral("[x]"));
-  QVERIFY(!cursor.isNull());
-  cursor.insertText(QStringLiteral("[ ]"));
-  auto *action = window.findChild<EditReadDiscardAction *>();
-  QVERIFY(action);
-  action->trigger();
-  QCOMPARE(window.getMode(), ViewWindowMode::Read);
-  QTRY_VERIFY_WITH_TIMEOUT(viewer->adapter()->documentGeneration() != generation &&
-                               viewer->adapter()->isDocumentReady(),
-                           15000);
-  QVERIFY(evaluate(viewer->page(), checkbox + QStringLiteral(".checked === false")).toBool());
-  QTRY_VERIFY(!m_buffers->isSaveQueueBusy(note.id()));
-}
-
-void TestMarkdownViewWindowLazy::closeFindInEditClearsRetainedReader() {
-  const auto note = openNote(QStringLiteral("close-find.md"), "# Reading\n\nFind this phrase\n");
-  Window window(m_services, note, nullptr, ViewWindowMode::Read);
-  showWindow(window);
-  auto *viewer = window.findChild<MarkdownViewer *>();
-  QVERIFY(viewer && waitForRenderedHeading(viewer, QStringLiteral("Reading")));
-  const auto generation = viewer->adapter()->documentGeneration();
-  const auto matches = QStringLiteral("document.querySelectorAll('.vx-search-match').length");
-  window.handleFindNext({QStringLiteral("phrase")}, FindNone);
-  QTRY_COMPARE(evaluate(viewer->page(), matches).toInt(), 1);
-  window.setMode(ViewWindowMode::Edit);
-  window.handleFindAndReplaceWidgetClosed();
-  window.setMode(ViewWindowMode::Read);
-  QCOMPARE(viewer->adapter()->documentGeneration(), generation);
-  QTRY_COMPARE(evaluate(viewer->page(), matches).toInt(), 0);
-  QVERIFY(evaluate(viewer->page(), QStringLiteral("document.body.innerText.includes('phrase')"))
-              .toBool());
-}
-
-void TestMarkdownViewWindowLazy::changedFindInEditDoesNotRestoreOldReaderMatches() {
-  const auto note = openNote(QStringLiteral("change-find.md"), "# Reading\n\nalpha beta\n");
-  Window window(m_services, note, nullptr, ViewWindowMode::Read);
-  showWindow(window);
-  auto *viewer = window.findChild<MarkdownViewer *>();
-  QVERIFY(viewer && waitForRenderedHeading(viewer, QStringLiteral("Reading")));
-  const auto generation = viewer->adapter()->documentGeneration();
-  const auto match =
-      QStringLiteral("document.querySelector('.vx-search-match')?.textContent || ''");
-  window.handleFindNext({QStringLiteral("alpha")}, FindNone);
-  QTRY_COMPARE(evaluate(viewer->page(), match).toString(), QStringLiteral("alpha"));
-  window.setMode(ViewWindowMode::Edit);
-  window.handleFindNext({QStringLiteral("beta")}, FindNone);
-  window.setMode(ViewWindowMode::Read);
-  QCOMPARE(viewer->adapter()->documentGeneration(), generation);
-  QTRY_VERIFY(
-      evaluate(viewer->page(), QStringLiteral("!document.querySelector('.vx-search-match')"))
-          .toBool());
-  window.handleFindNext({QStringLiteral("beta")}, FindNone);
-  QTRY_COMPARE(evaluate(viewer->page(), match).toString(), QStringLiteral("beta"));
-}
-
 void TestMarkdownViewWindowLazy::editModeFirstOpenAnchorJumpWaitsForHeadings() {
   const auto buffer = openNote(QStringLiteral("edit-first-anchor.md"), longNote());
   QVERIFY(buffer.isValid());
@@ -5490,588 +4484,6 @@ void TestMarkdownViewWindowLazy::editModeFirstOpenAnchorJumpWaitsForHeadings() {
   // Once headings are published, the editor must jump to "# Section 20" (not stay at line 0).
   QTRY_VERIFY_WITH_TIMEOUT(
       textEdit->textCursor().block().text().contains(QStringLiteral("Section 20")), 10000);
-}
-
-void TestMarkdownViewWindowLazy::sourceImageContextMenuAndCtrlClick() {
-  markdownConfig().setInplacePreviewSources(MarkdownEditorConfig::NoInplacePreview);
-  const QString content = QStringLiteral("[![Dot](dot.png)](https://example.org/)\n");
-  const auto buffer = openNote(QStringLiteral("img_ctx.md"), content.toUtf8());
-  QVERIFY(buffer.isValid());
-  QImage dot(10, 10, QImage::Format_ARGB32);
-  dot.fill(Qt::red);
-  QVERIFY(dot.save(QDir(buffer.getResourceBasePath()).filePath(QStringLiteral("dot.png")), "PNG"));
-
-  Window window(m_services, buffer, nullptr, ViewWindowMode::Edit);
-  showWindow(window);
-  auto *editor = window.findChild<MarkdownEditor *>();
-  QVERIFY(editor);
-  auto *textEdit = editor->getTextEdit();
-  QSignalSpy highlighted(editor->getHighlighter(), &vte::MarkdownHighlighter::highlightCompleted);
-  editor->getHighlighter()->updateHighlight();
-  QTRY_VERIFY(!highlighted.isEmpty());
-  QTRY_VERIFY(!editor->getHighlighter()->getImageLinks().isEmpty());
-  disconnect(editor, &MarkdownEditor::openFileRequested, &window, nullptr);
-  disconnect(editor, &MarkdownEditor::imageViewRequested, &window, nullptr);
-
-  QTextCursor cursor(textEdit->document());
-  cursor.setPosition(content.indexOf(QStringLiteral("dot.png")) + 2);
-  const QPoint point = textEdit->cursorRect(cursor).center();
-
-  auto inspectMenu = [&](QContextMenuEvent::Reason p_reason, const QPoint &p_pos,
-                         QStringList &p_texts) {
-    p_texts.clear();
-    bool inspected = false;
-    QTimer driver;
-    connect(&driver, &QTimer::timeout, &window, [&]() {
-      auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-      if (!menu) {
-        return;
-      }
-      driver.stop();
-      inspected = true;
-      for (auto *action : menu->actions()) {
-        if (!action->isSeparator()) {
-          p_texts.append(action->text().remove(QLatin1Char('&')));
-        }
-      }
-      menu->close();
-    });
-    driver.start(10);
-    auto *viewport = textEdit->viewport();
-    QContextMenuEvent event(p_reason, p_pos, viewport->mapToGlobal(p_pos));
-    QCoreApplication::sendEvent(viewport, &event);
-    QVERIFY(inspected);
-  };
-
-  // Linked image offers both image actions and enclosing link actions at top level.
-  QStringList linkedMenu;
-  inspectMenu(QContextMenuEvent::Mouse, point, linkedMenu);
-  QVERIFY(linkedMenu.contains(QStringLiteral("View Image")));
-  QVERIFY(linkedMenu.contains(QStringLiteral("Copy Image")));
-  QVERIFY(linkedMenu.contains(QStringLiteral("Copy Image Address")));
-  QVERIFY(linkedMenu.contains(QStringLiteral("Resize Image")));
-  QVERIFY(linkedMenu.contains(QStringLiteral("Open Link")));
-  QVERIFY(linkedMenu.contains(QStringLiteral("Copy Link")));
-
-  // Keyboard context menu uses the caret position instead of event pos.
-  textEdit->setTextCursor(cursor);
-  QStringList kbMenu;
-  inspectMenu(QContextMenuEvent::Keyboard, QPoint(0, 0), kbMenu);
-  QVERIFY(kbMenu.contains(QStringLiteral("View Image")));
-  QVERIFY(kbMenu.contains(QStringLiteral("Resize Image")));
-
-  // Read-only mode hides Resize Image.
-  editor->setReadOnly(true);
-  QStringList roMenu;
-  inspectMenu(QContextMenuEvent::Mouse, point, roMenu);
-  QVERIFY(roMenu.contains(QStringLiteral("View Image")));
-  QVERIFY(!roMenu.contains(QStringLiteral("Resize Image")));
-  editor->setReadOnly(false);
-
-  // Ctrl+Click on the linked image triggers View Image rather than opening the enclosing link.
-  QSignalSpy viewed(editor, &MarkdownEditor::imageViewRequested);
-  QSignalSpy opened(editor, &MarkdownEditor::openFileRequested);
-  QTest::mouseClick(textEdit->viewport(), Qt::LeftButton, Qt::ControlModifier, point);
-  QCOMPARE(viewed.size(), 1);
-  QCOMPARE(opened.size(), 0);
-
-  // Ctrl+Click in empty viewport space below a final image block does not trigger View Image.
-  editor->setText(QStringLiteral("![Dot](dot.png)"));
-  highlighted.clear();
-  editor->getHighlighter()->updateHighlight();
-  QTRY_VERIFY(!highlighted.isEmpty());
-  const QPoint belowDoc(20, textEdit->viewport()->height() - 10);
-  QTest::mouseClick(textEdit->viewport(), Qt::LeftButton, Qt::ControlModifier, belowDoc);
-  QCOMPARE(viewed.size(), 1);
-  QCOMPARE(opened.size(), 0);
-}
-
-void TestMarkdownViewWindowLazy::tableCellImageContextMenuAndResize() {
-  markdownConfig().setInplacePreviewSources(MarkdownEditorConfig::Table);
-  const QString content = QStringLiteral("| Col1 | Col2 |\n"
-                                         "| --- | --- |\n"
-                                         "| before ![Dot](dot.png) after | plain |\n"
-                                         "\n"
-                                         "<table>\n"
-                                         "<tr><td><img src=\"dot.png\" width=\"20\"></td></tr>\n"
-                                         "</table>\n");
-  const auto buffer = openNote(QStringLiteral("table_img_ctx.md"), content.toUtf8());
-  QVERIFY(buffer.isValid());
-  QImage dot(10, 10, QImage::Format_ARGB32);
-  dot.fill(Qt::red);
-  QVERIFY(dot.save(QDir(buffer.getResourceBasePath()).filePath(QStringLiteral("dot.png")), "PNG"));
-
-  Window window(m_services, buffer, nullptr, ViewWindowMode::Edit);
-  showWindow(window);
-  auto *editor = window.findChild<MarkdownEditor *>();
-  QVERIFY(editor);
-  auto *textEdit = editor->getTextEdit();
-  disconnect(editor, &MarkdownEditor::openFileRequested, &window, nullptr);
-  disconnect(editor, &MarkdownEditor::imageViewRequested, &window, nullptr);
-
-  QList<vte::VTextEdit *> sheets;
-  QTRY_VERIFY_WITH_TIMEOUT(
-      [&]() {
-        sheets = textEdit->viewport()->findChildren<vte::VTextEdit *>();
-        return sheets.size() >= 2;
-      }(),
-      3000);
-  std::sort(sheets.begin(), sheets.end(), [](const vte::VTextEdit *a, const vte::VTextEdit *b) {
-    return a->mapTo(a->parentWidget(), QPoint(0, 0)).y() <
-           b->mapTo(b->parentWidget(), QPoint(0, 0)).y();
-  });
-  vte::VTextEdit *mdSheet = sheets.at(0);
-  vte::VTextEdit *htmlSheet = sheets.at(1);
-
-  auto pointInSheetText = [](vte::VTextEdit *p_sheet, const QString &p_needle) -> QPoint {
-    const QString text = p_sheet->document()->toPlainText();
-    const int idx = text.indexOf(p_needle);
-    if (idx < 0) {
-      return QPoint(-1, -1);
-    }
-    QTextCursor cur(p_sheet->document());
-    cur.setPosition(idx + 2);
-    return p_sheet->cursorRect(cur).center();
-  };
-
-  auto runSheetMenu = [&](vte::VTextEdit *p_sheet, const QPoint &p_pos,
-                          const QString &p_triggerText, QStringList *p_textsOut) {
-    if (p_textsOut) {
-      p_textsOut->clear();
-    }
-    bool inspected = false;
-    QAction *toTrigger = nullptr;
-    QTimer driver;
-    connect(&driver, &QTimer::timeout, &window, [&]() {
-      auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-      if (!menu) {
-        return;
-      }
-      driver.stop();
-      inspected = true;
-      for (auto *action : menu->actions()) {
-        if (!action->isSeparator()) {
-          const QString label = action->text().remove(QLatin1Char('&'));
-          if (p_textsOut) {
-            p_textsOut->append(label);
-          }
-          if (!p_triggerText.isEmpty() && label == p_triggerText) {
-            toTrigger = action;
-          }
-        }
-      }
-      if (toTrigger) {
-        toTrigger->trigger();
-      }
-      menu->close();
-    });
-    driver.start(10);
-    QContextMenuEvent ev(QContextMenuEvent::Mouse, p_pos, p_sheet->viewport()->mapToGlobal(p_pos));
-    QCoreApplication::sendEvent(p_sheet->viewport(), &ev);
-    QVERIFY(inspected);
-  };
-
-  const QPoint imgPos = pointInSheetText(mdSheet, QStringLiteral("dot.png"));
-  QVERIFY(imgPos.x() >= 0);
-
-  // 1. Image actions appear before Table submenu.
-  QStringList actions;
-  runSheetMenu(mdSheet, imgPos, QString(), &actions);
-  QVERIFY(actions.contains(QStringLiteral("View Image")));
-  QVERIFY(actions.contains(QStringLiteral("Copy Image")));
-  QVERIFY(actions.contains(QStringLiteral("Copy Image Address")));
-  QVERIFY(actions.contains(QStringLiteral("Resize Image")));
-  const int viewIdx = actions.indexOf(QStringLiteral("View Image"));
-  const int tableIdx = actions.indexOf(QStringLiteral("Table"));
-  QVERIFY(viewIdx >= 0);
-  QVERIFY(tableIdx > viewIdx);
-
-  // 2. Read-only mode hides Resize Image while keeping View/Copy actions.
-  editor->setReadOnly(true);
-  QStringList roActions;
-  runSheetMenu(mdSheet, imgPos, QString(), &roActions);
-  QVERIFY(roActions.contains(QStringLiteral("View Image")));
-  QVERIFY(!roActions.contains(QStringLiteral("Resize Image")));
-  editor->setReadOnly(false);
-
-  // 3. View Image emits imageViewRequested.
-  QSignalSpy viewed(editor, &MarkdownEditor::imageViewRequested);
-  runSheetMenu(mdSheet, imgPos, QStringLiteral("View Image"), nullptr);
-  QCOMPARE(viewed.size(), 1);
-  QVERIFY(viewed.first().first().toString().contains(QStringLiteral("dot.png")));
-
-  // 4. Resize Image updates the cell (preserving surrounding text) and writes back to source.
-  {
-    bool resizedDialog = false;
-    QTimer dialogDriver;
-    connect(&dialogDriver, &QTimer::timeout, &window, [&]() {
-      auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-      if (!dlg) {
-        return;
-      }
-      dialogDriver.stop();
-      const auto edits = dlg->findChildren<QLineEdit *>();
-      if (!edits.isEmpty()) {
-        edits.first()->setText(QStringLiteral("64"));
-      }
-      resizedDialog = true;
-      dlg->accept();
-    });
-    dialogDriver.start(15);
-    runSheetMenu(mdSheet, imgPos, QStringLiteral("Resize Image"), nullptr);
-    QVERIFY(resizedDialog);
-  }
-  QTRY_VERIFY_WITH_TIMEOUT(editor->getText().contains(QStringLiteral(
-                               "before <img src=\"dot.png\" alt=\"Dot\" width=\"64\"")),
-                           3000);
-  QVERIFY(editor->getText().contains(QStringLiteral(" after |")));
-
-  // Undo restores original Markdown image inside the table cell.
-  mdSheet->setFocus();
-  QTest::keyClick(mdSheet, Qt::Key_Z, Qt::ControlModifier);
-  QTRY_VERIFY_WITH_TIMEOUT(
-      editor->getText().contains(QStringLiteral("before ![Dot](dot.png) after")), 3000);
-
-  // 5. Clearing dimensions on an HTML-only table <img> keeps HTML syntax (no Markdown conversion).
-  const QPoint htmlImgPos = pointInSheetText(htmlSheet, QStringLiteral("dot.png"));
-  QVERIFY(htmlImgPos.x() >= 0);
-  {
-    bool clearedDialog = false;
-    QTimer dialogDriver;
-    connect(&dialogDriver, &QTimer::timeout, &window, [&]() {
-      auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-      if (!dlg) {
-        return;
-      }
-      dialogDriver.stop();
-      const auto edits = dlg->findChildren<QLineEdit *>();
-      for (auto *edit : edits) {
-        edit->clear();
-      }
-      clearedDialog = true;
-      dlg->accept();
-    });
-    dialogDriver.start(15);
-    runSheetMenu(htmlSheet, htmlImgPos, QStringLiteral("Resize Image"), nullptr);
-    QVERIFY(clearedDialog);
-  }
-  QTRY_VERIFY_WITH_TIMEOUT(
-      editor->getText().contains(QStringLiteral("<td><img src=\"dot.png\"></td>")), 3000);
-
-  // 6. Protected HTML-only table: Import Image... with default Base64 option replaces <img>
-  //    with a valid HTML <img src="data:image/png;base64,..."> tag.
-  {
-    const auto protectedBuf = openProtectedNote(
-        QByteArrayLiteral("<table>\n<tr><td><img src=\"old.png\"></td></tr>\n</table>\n"));
-    QVERIFY(protectedBuf.isValid());
-    Window pWindow(m_services, protectedBuf, nullptr, ViewWindowMode::Edit);
-    showWindow(pWindow);
-    auto *pEditor = pWindow.findChild<MarkdownEditor *>();
-    QVERIFY(pEditor);
-    auto *pTextEdit = pEditor->getTextEdit();
-
-    vte::VTextEdit *pSheet = nullptr;
-    QTRY_VERIFY_WITH_TIMEOUT(
-        [&]() {
-          pSheet = pTextEdit->viewport()->findChild<vte::VTextEdit *>();
-          return pSheet != nullptr;
-        }(),
-        3000);
-
-    QImage clipImg(8, 8, QImage::Format_ARGB32);
-    clipImg.fill(Qt::blue);
-    QApplication::clipboard()->setImage(clipImg);
-
-    const QPoint pImgPos = pointInSheetText(pSheet, QStringLiteral("old.png"));
-    QVERIFY(pImgPos.x() >= 0);
-
-    bool importedDialog = false;
-    QTimer dialogDriver;
-    connect(&dialogDriver, &QTimer::timeout, &pWindow, [&]() {
-      auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-      if (!dlg) {
-        return;
-      }
-      dialogDriver.stop();
-      importedDialog = true;
-      dlg->accept();
-    });
-    dialogDriver.start(15);
-    runSheetMenu(pSheet, pImgPos, QStringLiteral("Import Image..."), nullptr);
-    QVERIFY(importedDialog);
-    QTRY_VERIFY_WITH_TIMEOUT(
-        pEditor->getText().contains(QStringLiteral("<td><img src=\"data:image/png;base64,")), 3000);
-    QVERIFY(!pEditor->getText().contains(QStringLiteral("old.png")));
-  }
-}
-
-void TestMarkdownViewWindowLazy::copyInPlacePreviewContextMenu() {
-  markdownConfig().setInplacePreviewSources(MarkdownEditorConfig::CodeBlock |
-                                            MarkdownEditorConfig::Math);
-  const QString content = QStringLiteral("```mermaid\ngraph TD\nA-->B\n```\n\nbottom\n");
-  const auto buffer = openNote(QStringLiteral("copy_preview.md"), content.toUtf8());
-  QVERIFY(buffer.isValid());
-
-  Window window(m_services, buffer, nullptr, ViewWindowMode::Edit);
-  showWindow(window);
-  auto *editor = window.findChild<MarkdownEditor *>();
-  QVERIFY(editor);
-  auto *textEdit = editor->getTextEdit();
-  auto *doc = textEdit->document();
-
-  QSignalSpy highlighted(editor->getHighlighter(), &vte::MarkdownHighlighter::highlightCompleted);
-  editor->getHighlighter()->updateHighlight();
-  QTRY_VERIFY(!highlighted.isEmpty());
-
-  const auto openBlock = doc->findBlockByNumber(0);
-  const auto bodyBlock = doc->findBlockByNumber(1);
-  const auto closeBlock = doc->findBlockByNumber(3);
-  const auto bottomBlock = doc->findBlockByNumber(5);
-  QVERIFY(openBlock.isValid() && bodyBlock.isValid() && closeBlock.isValid() &&
-          bottomBlock.isValid());
-
-  // Park caret at bottom and supply a painted code-block preview on the closing fence.
-  textEdit->setTextCursor(QTextCursor(bottomBlock));
-  QPixmap pix(64, 32);
-  pix.fill(Qt::darkGreen);
-  auto item = QSharedPointer<vte::PreviewItem>::create();
-  item->m_blockNumber = closeBlock.blockNumber();
-  item->m_blockPos = closeBlock.position();
-  item->m_startPos = closeBlock.position();
-  item->m_endPos = closeBlock.position() + qMax(1, closeBlock.length() - 1);
-  item->m_padding = 0;
-  item->m_isBlockwise = true;
-  item->m_name = QStringLiteral("mermaid_copy_test");
-  item->m_image = pix;
-  editor->getPreviewMgr()->updateCodeBlocks({item});
-
-  auto runMenu = [&](const QPoint &p_pos, const QString &p_trigger, QStringList &p_texts) {
-    p_texts.clear();
-    bool inspected = false;
-    QTimer driver;
-    connect(&driver, &QTimer::timeout, &window, [&]() {
-      auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-      if (!menu) {
-        return;
-      }
-      driver.stop();
-      inspected = true;
-      QAction *target = nullptr;
-      for (auto *action : menu->actions()) {
-        if (!action->isSeparator()) {
-          const QString label = action->text().remove(QLatin1Char('&'));
-          p_texts.append(label);
-          if (!p_trigger.isEmpty() && label == p_trigger) {
-            target = action;
-          }
-        }
-      }
-      if (target) {
-        target->trigger();
-      }
-      menu->close();
-    });
-    driver.start(10);
-    auto *viewport = textEdit->viewport();
-    QContextMenuEvent event(QContextMenuEvent::Mouse, p_pos, viewport->mapToGlobal(p_pos));
-    QCoreApplication::sendEvent(viewport, &event);
-    QVERIFY(inspected);
-  };
-
-  auto pointInBlock = [&](const QTextBlock &p_block, int p_offset = 0) {
-    QTextCursor c(p_block);
-    c.setPosition(p_block.position() + qMin(p_offset, p_block.text().size()));
-    return textEdit->cursorRect(c).center();
-  };
-
-  const auto copyAction = QStringLiteral("Copy In-Place Preview");
-
-  // Ensure unfolded state first.
-  if (!closeBlock.isVisible()) {
-    textEdit->setTextCursor(QTextCursor(openBlock));
-    QVERIFY(editor->unfoldAtCursor());
-    QTRY_VERIFY(closeBlock.isVisible());
-  }
-
-  // Unfolded: first block and body do NOT show Copy In-Place Preview.
-  QStringList actions;
-  runMenu(pointInBlock(openBlock, 2), QString(), actions);
-  QVERIFY(!actions.contains(copyAction));
-  runMenu(pointInBlock(bodyBlock, 2), QString(), actions);
-  QVERIFY(!actions.contains(copyAction));
-
-  // Unfolded: last block shows Copy In-Place Preview and copies pixels.
-  QApplication::clipboard()->clear();
-  runMenu(pointInBlock(closeBlock, 1), copyAction, actions);
-  QVERIFY(actions.contains(copyAction));
-  QCOMPARE(QApplication::clipboard()->image().size(), pix.size());
-
-  // Unfolded: clicking on the painted preview region below the last block shows Copy.
-  const QRectF closeRect = doc->documentLayout()->blockBoundingRect(closeBlock);
-  const QPoint previewPt(qRound(closeRect.left() + 20) - textEdit->horizontalScrollBar()->value(),
-                         qRound(closeRect.bottom() - 10) - textEdit->verticalScrollBar()->value());
-  QApplication::clipboard()->clear();
-  runMenu(previewPt, copyAction, actions);
-  QVERIFY(actions.contains(copyAction));
-  QCOMPARE(QApplication::clipboard()->image().size(), pix.size());
-
-  // Fold the code block: first block (even past closing fence length) and preview region show Copy.
-  textEdit->setTextCursor(QTextCursor(openBlock));
-  QVERIFY(editor->foldAtCursor());
-  QTRY_VERIFY(!closeBlock.isVisible());
-  QApplication::clipboard()->clear();
-  runMenu(pointInBlock(openBlock, 8), copyAction, actions);
-  QVERIFY(actions.contains(copyAction));
-  QCOMPARE(QApplication::clipboard()->image().size(), pix.size());
-
-  const QRectF openRect = doc->documentLayout()->blockBoundingRect(openBlock);
-  const QPoint foldedPreviewPt(
-      qRound(openRect.left() + 20) - textEdit->horizontalScrollBar()->value(),
-      qRound(openRect.bottom() - 10) - textEdit->verticalScrollBar()->value());
-  QApplication::clipboard()->clear();
-  runMenu(foldedPreviewPt, copyAction, actions);
-  QVERIFY(actions.contains(copyAction));
-  QCOMPARE(QApplication::clipboard()->image().size(), pix.size());
-}
-
-void TestMarkdownViewWindowLazy::previewTogglesPersistAndRestore() {
-  markdownConfig().setInplacePreviewSources(MarkdownEditorConfig::ImageLink);
-  markdownConfig().setEditViewMode(MarkdownEditorConfig::EditOnly);
-  markdownConfig().setInplacePreviewEnabled(true);
-
-  const auto buffer =
-      openNote(QStringLiteral("preview_toggles.md"), QByteArray("# Title\n\nBody text.\n"));
-  QVERIFY(buffer.isValid());
-
-  auto imagePreviewActive = [](MarkdownEditor *p_editor) {
-    QSignalSpy spy(p_editor->getPreviewMgr(), &vte::PreviewMgr::requestUpdateImageLinks);
-    p_editor->getPreviewMgr()->refreshPreview();
-    return spy.count() > 0;
-  };
-
-  {
-    Window window(m_services, buffer, nullptr, ViewWindowMode::Edit);
-    showWindow(window);
-    auto *editor = window.findChild<MarkdownEditor *>();
-    QVERIFY(editor);
-    auto *live = window.findChild<QAction *>(QStringLiteral("markdownLivePreview"));
-    auto *inplace = window.findChild<QAction *>(QStringLiteral("markdownInplacePreview"));
-    QVERIFY(live && inplace);
-    QVERIFY(live->isEnabled());
-    QVERIFY(!live->isChecked());
-    QVERIFY(inplace->isChecked());
-    QVERIFY(imagePreviewActive(editor));
-
-    live->trigger();
-    QCOMPARE(markdownConfig().getEditViewMode(), MarkdownEditorConfig::EditPreview);
-    QVERIFY(live->isChecked());
-    auto *viewer = window.findChild<MarkdownViewer *>();
-    QVERIFY(viewer && viewer->isVisible());
-    auto *splitter = qobject_cast<QSplitter *>(editor->parentWidget());
-    QVERIFY(splitter && splitter->count() >= 2);
-    QTRY_VERIFY(splitter->sizes().at(0) > 0 && splitter->sizes().at(1) > 0);
-
-    inplace->trigger();
-    QVERIFY(!markdownConfig().getInplacePreviewEnabled());
-    QVERIFY(!inplace->isChecked());
-    QVERIFY(!imagePreviewActive(editor));
-  }
-
-  // A newly opened window restores both persisted preferences and distributes the split panes.
-  {
-    Window window(m_services, buffer, nullptr, ViewWindowMode::Edit);
-    showWindow(window);
-    auto *editor = window.findChild<MarkdownEditor *>();
-    auto *viewer = window.findChild<MarkdownViewer *>();
-    auto *live = window.findChild<QAction *>(QStringLiteral("markdownLivePreview"));
-    auto *inplace = window.findChild<QAction *>(QStringLiteral("markdownInplacePreview"));
-    QVERIFY(editor && viewer && live && inplace);
-    QVERIFY(live->isEnabled());
-    QVERIFY(live->isChecked());
-    QVERIFY(!inplace->isChecked());
-    QVERIFY(viewer->isVisible());
-    QVERIFY(!imagePreviewActive(editor));
-
-    auto *splitter = qobject_cast<QSplitter *>(editor->parentWidget());
-    QVERIFY(splitter && splitter->count() >= 2);
-    QTRY_VERIFY(splitter->sizes().at(0) > 0 && splitter->sizes().at(1) > 0);
-    const int totalWidth = splitter->sizes().at(0) + splitter->sizes().at(1);
-    QVERIFY(qAbs(splitter->sizes().at(0) - splitter->sizes().at(1)) <= totalWidth / 4 + 20);
-
-    // User-adjusted split ratio survives a hide/show cycle.
-    const int customLeft = totalWidth / 4;
-    const int customRight = totalWidth - customLeft;
-    splitter->setSizes({customLeft, customRight});
-    QApplication::processEvents();
-    const int adjustedLeft = splitter->sizes().at(0);
-    const int adjustedRight = splitter->sizes().at(1);
-    QVERIFY(adjustedRight > adjustedLeft + totalWidth / 4);
-    window.hide();
-    showWindow(window);
-    QCOMPARE(splitter->sizes().at(0), adjustedLeft);
-    QCOMPARE(splitter->sizes().at(1), adjustedRight);
-
-    // Edit -> Read -> config change in Read -> Edit with the same cached editor instance.
-    window.setMode(ViewWindowMode::Read);
-    QVERIFY(!live->isEnabled());
-    markdownConfig().setInplacePreviewEnabled(true);
-    window.handleEditorConfigChange();
-    QVERIFY(inplace->isChecked());
-
-    window.setMode(ViewWindowMode::Edit);
-    QVERIFY(live->isEnabled());
-    QCOMPARE(window.findChild<MarkdownEditor *>(), editor);
-    QVERIFY(imagePreviewActive(editor));
-  }
-
-  // Mounted inside a QTabWidget with the viewer initially hidden during Show (so showEvent()
-  // leaves distribution pending), then revealed and resized once: the deferred m_splitter Resize
-  // handler distributes 50:50 and preserves a user-adjusted ratio across tab switches.
-  {
-    QWidget host;
-    host.resize(1200, 760);
-    QTabWidget tabs(&host);
-    tabs.setGeometry(0, 0, 1200, 760);
-    QWidget otherTab;
-    tabs.addTab(&otherTab, QStringLiteral("Other"));
-    auto *window = new Window(m_services, buffer, nullptr, ViewWindowMode::Edit);
-    auto *editor = window->findChild<MarkdownEditor *>();
-    auto *viewer = window->findChild<MarkdownViewer *>();
-    QVERIFY(editor && viewer);
-    auto *splitter = qobject_cast<QSplitter *>(editor->parentWidget());
-    QVERIFY(splitter && splitter->count() >= 2);
-    viewer->hide();
-    const int tabIndex = tabs.addTab(window, QStringLiteral("Note"));
-    tabs.setCurrentIndex(tabIndex);
-    host.show();
-    QApplication::processEvents();
-    QVERIFY(window->isVisible() && viewer->isHidden());
-    QCOMPARE(splitter->sizes().at(1), 0);
-
-    viewer->show();
-    splitter->setSizes({200, 900});
-    host.resize(1201, 760);
-    tabs.setGeometry(0, 0, 1201, 760);
-    QCoreApplication::sendPostedEvents(window, QEvent::MetaCall);
-    QVERIFY(splitter->sizes().at(0) > 0 && splitter->sizes().at(1) > 0);
-    QVERIFY(qAbs(splitter->sizes().at(0) - splitter->sizes().at(1)) <= 20);
-    const int totalWidth = splitter->sizes().at(0) + splitter->sizes().at(1);
-
-    const int customLeft = totalWidth / 4;
-    const int customRight = totalWidth - customLeft;
-    splitter->setSizes({customLeft, customRight});
-    QApplication::processEvents();
-    const int adjustedLeft = splitter->sizes().at(0);
-    const int adjustedRight = splitter->sizes().at(1);
-    QVERIFY(adjustedRight > adjustedLeft + totalWidth / 4);
-
-    tabs.setCurrentIndex(0);
-    QApplication::processEvents();
-    tabs.setCurrentIndex(tabIndex);
-    QApplication::processEvents();
-    QCOMPARE(splitter->sizes().at(0), adjustedLeft);
-    QCOMPARE(splitter->sizes().at(1), adjustedRight);
-  }
 }
 
 } // namespace tests
