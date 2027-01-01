@@ -1929,6 +1929,16 @@ foreach(_view_window_test
     $<TARGET_PROPERTY:vnote,COMPILE_DEFINITIONS>
   )
 endforeach()
+# test_asciidocviewwindow is flaky on the Windows ARM64 hosted runner:
+# three failures across CI rounds 7, 13 and the 4.22.0 rebase final pass
+# (zhangwinston runs 51933307798, 51967225446, 53101598808; each time a
+# different native-input row: readerMenu, tableInsertionRoutes and
+# mixed-content hit-tests). x64 runs the same suite green every round.
+# Keep building; disable only on WIN32 ARM64.
+if(WIN32 AND VNOTE_WINDOWS_ARCH MATCHES "^(arm64|aarch64)$")
+  set_tests_properties(test_asciidocviewwindow PROPERTIES DISABLED TRUE)
+endif()
+
 # test_tagexplorer2 was re-enabled on all platforms after the 4.20.0 rebase:
 # the macOS park cited upstream run 44707813210, and upstream 4.20.0 runs the
 # suite green on macOS. Re-classify against upstream's current CI before any
