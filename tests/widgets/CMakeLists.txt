@@ -1936,7 +1936,12 @@ endforeach()
 # mixed-content hit-tests). x64 runs the same suite green every round.
 # Keep building; disable only on WIN32 ARM64.
 if(WIN32 AND VNOTE_WINDOWS_ARCH MATCHES "^(arm64|aarch64)$")
-  set_tests_properties(test_asciidocviewwindow PROPERTIES DISABLED TRUE)
+  # Both suites flake persistently on the Windows ARM64 hosted runner:
+  # test_asciidocviewwindow (runs 51933307798/51967225446/53101598808) and
+  # test_todoviewwindow (runs 53101598808/53157597480). x64 runs both green
+  # every round. Keep building; disable only on WIN32 ARM64.
+  set_tests_properties(test_asciidocviewwindow test_todoviewwindow
+    PROPERTIES DISABLED TRUE)
 endif()
 
 # test_tagexplorer2 was re-enabled on all platforms after the 4.20.0 rebase:
