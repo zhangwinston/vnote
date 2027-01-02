@@ -28,6 +28,7 @@ target_sources(vnote PRIVATE
     richtextviewwindowcontroller.cpp richtextviewwindowcontroller.h
     todoviewwindowcontroller.cpp todoviewwindowcontroller.h
     todostickercontroller.cpp todostickercontroller.h
+    todobackingfile.cpp todobackingfile.h
     commentcontroller.cpp commentcontroller.h
     markdowncommentanchortracker.cpp markdowncommentanchortracker.h
     mindmapviewwindowcontroller.cpp mindmapviewwindowcontroller.h
