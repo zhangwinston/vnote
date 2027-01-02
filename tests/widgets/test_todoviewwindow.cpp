@@ -72,7 +72,6 @@
 #include <QWheelEvent>
 #include <QWindow>
 
-#include <controllers/addtodotaskscontroller.h>
 #include <controllers/newnotecontroller.h>
 #include <controllers/todostickercontroller.h>
 #include <controllers/todoviewwindowcontroller.h>
@@ -117,20 +116,17 @@
 #include <widgets/attachmentpopup2.h>
 #include <widgets/dashboard/calendarsticker.h>
 #include <widgets/dashboard/todosticker.h>
-#include <widgets/dialogs/addtodotasksdialog.h>
 #include <widgets/dialogs/imageinsertdialog.h>
 #include <widgets/dialogs/linkinsertdialog.h>
 #include <widgets/dialogs/newnotedialog2.h>
 #include <widgets/editors/simplemarkdowneditor.h>
 #include <widgets/editors/todoeditor.h>
-#include <widgets/editors/todotaskaddwidget.h>
 #include <widgets/editors/todotaskview.h>
 #include <widgets/graphviewwindow.h>
 #include <widgets/inlinebanner.h>
 #include <widgets/linkpreviewoverlay.h>
 #include <widgets/locationinputwithbrowsebutton.h>
 #include <widgets/plaintextedit.h>
-#include <widgets/textviewwindow2.h>
 #include <widgets/todoviewwindow.h>
 #include <widgets/viewarea2.h>
 #include <widgets/viewsplit2.h>
@@ -1024,12 +1020,6 @@ private slots:
   void stickerSharedControlRejectsReset();
   void pasteReplacesNewlinesWithSpaces_data();
   void pasteReplacesNewlinesWithSpaces();
-  void pasteMultipleLinesAddsMultipleTasks_data();
-  void pasteMultipleLinesAddsMultipleTasks();
-  void taskAddWidgetStandaloneReuse();
-  void addTodoTasksControllerBackendAndSubmit();
-  void addTodoTasksDialogFromSelection();
-  void addAsTodoContextMenuAction();
   void pasteNewlineUndoAndSelectionBoundaries();
   void pasteNewlinesInDialogsAndSticker();
   void reportViewAndMoreMenuCopyExport();
@@ -3236,25 +3226,6 @@ void TestTodoViewWindow::taskMenuTogglesAndDueDates() {
     window->undo();
     QCOMPARE(window->getLatestContent(), original);
   }
-  QPointer<QMenu> noDueMenu = openTaskMenu(window, key);
-  const auto closeNoDueMenu = qScopeGuard([&] {
-    if (noDueMenu)
-      noDueMenu->close();
-  });
-  QVERIFY(noDueMenu);
-  QVERIFY(!control<QAction>(noDueMenu, "todoClearDueAction"));
-  noDueMenu->close();
-  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-
-  QVERIFY(chooseTaskMenu(window, key, "todoDueTodayAction"));
-  QCOMPARE(fields().m_due, today);
-  const auto dueSource = window->getLatestContent();
-  QVERIFY(chooseTaskMenu(window, key, "todoClearDueAction"));
-  QVERIFY(!fields().m_due.isValid());
-  window->undo();
-  QCOMPARE(window->getLatestContent(), dueSource);
-  window->undo();
-  QCOMPARE(window->getLatestContent(), original);
 
   QPointer<QDialog> dialog;
   const auto closePicker = qScopeGuard([&] {
@@ -3382,24 +3353,20 @@ void TestTodoViewWindow::taskMenuMoveOwnershipAndAdmission() {
   QVERIFY(window->save());
   QVERIFY(!window->isModified());
 
-  auto withDue = controller->getDocument().findItem(QStringLiteral("id:alpha"))->m_fields;
-  withDue.m_due = QDate(2040, 3, 1);
-  QVERIFY(controller->updateTask(QStringLiteral("id:alpha"), withDue));
-  const auto readOnlySource = window->getLatestContent().toUtf8();
   window->setMode(ViewWindowMode::Read);
   menu = openTaskMenu(window, QStringLiteral("id:alpha"));
   QVERIFY(menu);
   for (const char *name :
        {"todoToggleMyDayAction", "todoToggleImportantAction", "todoToggleCompletedAction",
         "todoDueTodayAction", "todoDueTomorrowAction", "todoDueNextWeekAction",
-        "todoPickDueDateAction", "todoClearDueAction", "todoMoveTaskAction",
-        "todoDuplicateTaskAction", "todoDeleteTaskAction"}) {
+        "todoPickDueDateAction", "todoMoveTaskAction", "todoDuplicateTaskAction",
+        "todoDeleteTaskAction"}) {
     auto *action = control<QAction>(menu, name);
     QVERIFY(action && !action->isEnabled());
   }
   auto *copyTitle = control<QAction>(menu, "todoCopyTaskTitleAction");
   QVERIFY(copyTitle && copyTitle->isEnabled());
-  QCOMPARE(window->getLatestContent().toUtf8(), readOnlySource);
+  QCOMPARE(window->getLatestContent().toUtf8(), source);
   menu->close();
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
@@ -3521,7 +3488,7 @@ void TestTodoViewWindow::taskMenuGoToList() {
                                 QStringLiteral("Due Today"), QStringLiteral("Due Tomorrow"),
                                 QStringLiteral("Due Next Week"), QStringLiteral("Pick a Date"),
                                 QStringLiteral("Go to List"), QStringLiteral("Move Task to..."),
-                                QStringLiteral("Duplicate"), QStringLiteral("Copy Title"),
+                                QStringLiteral("Duplicate"), QStringLiteral("Copy Task Title"),
                                 QStringLiteral("Delete Task")}));
   const auto actions = menu->actions();
   QCOMPARE(actions.at(actions.indexOf(goToList) + 1), control<QAction>(menu, "todoMoveTaskAction"));
@@ -3630,16 +3597,11 @@ void TestTodoViewWindow::taskMenuGesturesRejectStaleOwner() {
   QVERIFY(window);
   auto *controller = window->getController();
   const auto key = QStringLiteral("id:alpha");
-  auto dueFields = controller->getDocument().findItem(key)->m_fields;
-  dueFields.m_due = QDate(2040, 3, 1);
-  QVERIFY(controller->updateTask(key, dueFields));
-  QVERIFY(window->save());
-  const auto dueSource = window->getLatestContent().toUtf8();
   for (const char *name :
        {"todoToggleMyDayAction", "todoToggleImportantAction", "todoToggleCompletedAction",
         "todoDueTodayAction", "todoDueTomorrowAction", "todoDueNextWeekAction",
-        "todoPickDueDateAction", "todoClearDueAction", "todoMoveTaskAction",
-        "todoDuplicateTaskAction", "todoDeleteTaskAction"}) {
+        "todoPickDueDateAction", "todoMoveTaskAction", "todoDuplicateTaskAction",
+        "todoDeleteTaskAction"}) {
     for (int change = 0; change < 5; ++change) {
       qInfo() << "Stale task menu gesture:" << name << "transition:" << change;
       QVERIFY(selectView(window, TodoViewKind::List, QStringLiteral("id:work")));
@@ -3674,7 +3636,7 @@ void TestTodoViewWindow::taskMenuGesturesRejectStaleOwner() {
         QVERIFY(action && action->isEnabled());
       }
 
-      auto expected = dueSource;
+      auto expected = source;
       if (change == 0) {
         expected.replace("Alpha", "Foreign replacement Alpha");
         QVERIFY(writeBytes(absolute(filename), expected));
@@ -3711,7 +3673,7 @@ void TestTodoViewWindow::taskMenuGesturesRejectStaleOwner() {
       QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
       if (change == 0) {
-        QVERIFY(writeBytes(absolute(filename), dueSource));
+        QVERIFY(writeBytes(absolute(filename), source));
         QVERIFY(window->reload());
       } else if (change == 3) {
         window->setMode(ViewWindowMode::Edit);
@@ -3721,8 +3683,8 @@ void TestTodoViewWindow::taskMenuGesturesRejectStaleOwner() {
         QVERIFY(window->save());
       }
       controller->setSelectedGroupKey(QString());
-      QCOMPARE(window->getLatestContent().toUtf8(), dueSource);
-      QCOMPARE(readBytes(absolute(filename)), dueSource);
+      QCOMPARE(window->getLatestContent().toUtf8(), source);
+      QCOMPARE(readBytes(absolute(filename)), source);
       QVERIFY(!window->isModified());
     }
   }
@@ -6783,7 +6745,7 @@ void TestTodoViewWindow::noteFontTracksDetailsLabel() {
   QTRY_COMPARE(note->getTextEdit()->font().pointSize(), 15);
   label->setStyleSheet(QStringLiteral("font-size: 20px;"));
   QTRY_COMPARE(note->getTextEdit()->font().pointSize(), QFontInfo(label->font()).pointSize());
-  m_theme->switchTheme(QStringLiteral("aurora-light"));
+  m_theme->switchTheme(QStringLiteral("latex-light"));
   m_theme->refreshCurrentTheme();
   QTRY_COMPARE(note->getTextEdit()->font().pointSize(), QFontInfo(label->font()).pointSize());
   label->setStyleSheet(QString());
@@ -7024,9 +6986,7 @@ void TestTodoViewWindow::bottomControlBarsStayAligned() {
 
   // Direct font changes on the creation date label must grow and shrink all 3 bars together,
   // and narrowing/widening the details pane must grow/shrink wrapped footer height in sync.
-  const QString originalCreatedText = createdDate->text();
   const QFont originalFont = createdDate->font();
-  createdDate->setText(QStringLiteral("Created on Wednesday, September 30, 2026 at 12:34 PM"));
   QFont largeFont = originalFont;
   largeFont.setPointSize(qMax(15, QFontInfo(originalFont).pointSize() + 6));
   createdDate->setFont(largeFont);
@@ -7070,7 +7030,6 @@ void TestTodoViewWindow::bottomControlBarsStayAligned() {
   QTRY_VERIFY(creationArea->height() < wrappedHeight);
   QTRY_VERIFY(aligned());
 
-  createdDate->setText(originalCreatedText);
   createdDate->setFont(originalFont);
   QTRY_COMPARE(creationArea->height(), baseHeight);
   QTRY_VERIFY(aligned());
@@ -9629,11 +9588,7 @@ void TestTodoViewWindow::pasteReplacesNewlinesWithSpaces() {
   // Add task input: double newline becomes two spaces.
   auto *addTask = control<QLineEdit>(window, "todoAddTask");
   QVERIFY(addTask);
-  {
-    DialogAnswers oneTask({QMessageBox::No});
-    QVERIFY(doPaste(addTask, QStringLiteral("Line one\n\nLine two")));
-    QVERIFY(oneTask.accepted());
-  }
+  QVERIFY(doPaste(addTask, QStringLiteral("Line one\n\nLine two")));
   QCOMPARE(addTask->text(), QStringLiteral("Line one  Line two"));
   QTest::keyClick(addTask, Qt::Key_Return);
   const auto *added = controller->getDocument().findItem(controller->getSelectedItemKey());
@@ -9682,784 +9637,6 @@ void TestTodoViewWindow::pasteReplacesNewlinesWithSpaces() {
                QStringLiteral("Note line 1\nNote line 2"));
 
   QCOMPARE(rejected.size(), 0);
-}
-
-void TestTodoViewWindow::pasteMultipleLinesAddsMultipleTasks_data() {
-  QTest::addColumn<bool>("contextMenu");
-  QTest::newRow("keyboard") << false;
-  QTest::newRow("context-menu") << true;
-}
-
-void TestTodoViewWindow::pasteMultipleLinesAddsMultipleTasks() {
-  QFETCH(bool, contextMenu);
-  createArea();
-  QVERIFY(openNote(QStringLiteral("paste-multi-tasks.todo")).isValid());
-  auto *window = current();
-  QVERIFY(window && selectView(window, TodoViewKind::List, QStringLiteral("id:work")));
-  auto *controller = window->getController();
-  auto *addTask = control<QLineEdit>(window, "todoAddTask");
-  auto *destination = control<QToolButton>(window, "todoSelectList");
-  auto *due = control<QToolButton>(window, "todoAddDueDate");
-  QVERIFY(addTask && destination && due);
-  QSignalSpy rejected(controller, &TodoViewWindowController::operationRejected);
-
-  const auto setClipboardText = [](const QString &p_text,
-                                   QClipboard::Mode p_mode = QClipboard::Clipboard) {
-    for (int i = 0; i < 10; ++i) {
-      QApplication::clipboard()->setText(p_text, p_mode);
-      if (QApplication::clipboard()->text(p_mode) == p_text) {
-        return true;
-      }
-      QTest::qWait(20);
-    }
-    return QApplication::clipboard()->text(p_mode) == p_text;
-  };
-  const auto doPaste = [&](const QString &p_clipboard) {
-    if (!setClipboardText(p_clipboard))
-      return false;
-    if (!addTask->hasFocus() && !activate(addTask))
-      return false;
-    if (contextMenu) {
-      return chooseMenu(addTask, addTask->rect().center(), QStringLiteral("Paste"));
-    }
-    QTest::keySequence(addTask, QKeySequence(QKeySequence::Paste));
-    return true;
-  };
-
-  const QDate today = QDate::currentDate();
-  const QDate tomorrow = today.addDays(1);
-  const QString tomorrowShort = QLocale().toString(tomorrow, QLocale::ShortFormat);
-  const int initialPersonalCount =
-      controller->getDocument().findList(QStringLiteral("id:personal"))->m_items.size();
-
-  // Select destination Personal + due date Tomorrow + partial draft selection, then Cancel.
-  QVERIFY(chooseQuickAddList(window, QStringLiteral("id:personal")));
-  QVERIFY(chooseButtonMenu(due, "todoAddDueTomorrowAction"));
-  QVERIFY(destination->toolTip().contains(QStringLiteral("Personal")));
-  QVERIFY(due->toolTip().contains(tomorrowShort));
-  QVERIFY(activate(addTask));
-  addTask->setText(QStringLiteral("Draft text"));
-  addTask->setSelection(6, 4);
-  QCOMPARE(addTask->selectedText(), QStringLiteral("text"));
-  {
-    DialogAnswers cancel({QMessageBox::Cancel}, [](QMessageBox *p_box) {
-      QCOMPARE(p_box->defaultButton(), p_box->button(QMessageBox::Yes));
-      QVERIFY(p_box->button(QMessageBox::Yes)->text().contains(QStringLiteral("2")));
-      QCOMPARE(p_box->button(QMessageBox::No)->text(), QStringLiteral("One Task"));
-    });
-    QVERIFY(doPaste(QStringLiteral("Alpha\nBeta")));
-    QVERIFY(cancel.accepted());
-  }
-  QCOMPARE(controller->getDocument().findList(QStringLiteral("id:personal"))->m_items.size(),
-           initialPersonalCount);
-  QCOMPARE(addTask->text(), QStringLiteral("Draft text"));
-  QCOMPARE(addTask->selectedText(), QStringLiteral("text"));
-  QCOMPARE(addTask->cursorPosition(), 10);
-  QVERIFY(destination->toolTip().contains(QStringLiteral("Personal")));
-  QVERIFY(due->toolTip().contains(tomorrowShort));
-
-  // Confirm multiple tasks: creates 3 trimmed non-empty tasks in Personal with Tomorrow due date,
-  // preserves pre-existing draft, resets destination/due date, and undoes in one step.
-  {
-    DialogAnswers addMany({QMessageBox::Yes}, [](QMessageBox *p_box) {
-      QVERIFY(p_box->button(QMessageBox::Yes)->text().contains(QStringLiteral("3")));
-    });
-    QVERIFY(doPaste(QStringLiteral("  First task  \r\n\r\nSecond task\n   \nThird task\n")));
-    QVERIFY(addMany.accepted());
-  }
-  const auto *personal = controller->getDocument().findList(QStringLiteral("id:personal"));
-  QVERIFY(personal);
-  QCOMPARE(personal->m_items.size(), initialPersonalCount + 3);
-  QCOMPARE(personal->m_items.at(initialPersonalCount).m_fields.m_title,
-           QStringLiteral("First task"));
-  QCOMPARE(personal->m_items.at(initialPersonalCount).m_fields.m_due, tomorrow);
-  QCOMPARE(personal->m_items.at(initialPersonalCount + 1).m_fields.m_title,
-           QStringLiteral("Second task"));
-  QCOMPARE(personal->m_items.at(initialPersonalCount + 1).m_fields.m_due, tomorrow);
-  QCOMPARE(personal->m_items.at(initialPersonalCount + 2).m_fields.m_title,
-           QStringLiteral("Third task"));
-  QCOMPARE(personal->m_items.at(initialPersonalCount + 2).m_fields.m_due, tomorrow);
-  QCOMPARE(addTask->text(), QStringLiteral("Draft text"));
-  QVERIFY(destination->toolTip().contains(QStringLiteral("Work")));
-  QVERIFY(!due->toolTip().contains(tomorrowShort));
-
-  // Single Undo removes all 3 tasks atomically.
-  QTest::keySequence(addTask, QKeySequence(QKeySequence::Undo));
-  QCOMPARE(controller->getDocument().findList(QStringLiteral("id:personal"))->m_items.size(),
-           initialPersonalCount);
-
-  // Choosing One Task replaces newlines with spaces and replaces any active selection without
-  // creating tasks (also exercising backward selection restoration across the modal prompt).
-  QVERIFY(activate(addTask));
-  addTask->setText(QStringLiteral("Prefix old suffix"));
-  addTask->setSelection(10, -3);
-  QCOMPARE(addTask->selectedText(), QStringLiteral("old"));
-  QCOMPARE(addTask->cursorPosition(), 7);
-  {
-    DialogAnswers oneTask({QMessageBox::No});
-    QVERIFY(doPaste(QStringLiteral("Part A\r\nPart B")));
-    QVERIFY(oneTask.accepted());
-  }
-  QCOMPARE(addTask->text(), QStringLiteral("Prefix Part A Part B suffix"));
-  QCOMPARE(controller->getDocument().findList(QStringLiteral("id:personal"))->m_items.size(),
-           initialPersonalCount);
-
-  // Single non-empty line with trailing newline does not prompt.
-  addTask->clear();
-  {
-    bool prompted = false;
-    DialogAnswers unexpected({QMessageBox::Cancel}, [&](QMessageBox *) { prompted = true; });
-    QVERIFY(doPaste(QStringLiteral("Solo line\n")));
-    QVERIFY(!prompted);
-  }
-  QCOMPARE(addTask->text(), QStringLiteral("Solo line "));
-
-  // View transition while the modal prompt is open aborts safely without adding tasks.
-  const int workCountBeforeStale =
-      controller->getDocument().findList(QStringLiteral("id:work"))->m_items.size();
-  {
-    DialogAnswers stale({QMessageBox::Yes}, [&](QMessageBox *) {
-      controller->setView(TodoViewKind::List, QStringLiteral("id:personal"));
-    });
-    QVERIFY(doPaste(QStringLiteral("Stale 1\nStale 2")));
-    QVERIFY(stale.accepted());
-  }
-  QCOMPARE(controller->getDocument().findList(QStringLiteral("id:work"))->m_items.size(),
-           workCountBeforeStale);
-  QCOMPARE(controller->getDocument().findList(QStringLiteral("id:personal"))->m_items.size(),
-           initialPersonalCount);
-
-  // Smart view defaults: MyDay, Important, Planned.
-  auto findItemByTitle = [&](const QString &p_title) -> const TodoItem * {
-    for (const auto &l : controller->getDocument().m_lists) {
-      for (const auto &it : l.m_items) {
-        if (it.m_fields.m_title == p_title) {
-          return &it;
-        }
-      }
-    }
-    return nullptr;
-  };
-
-  QVERIFY(selectView(window, TodoViewKind::MyDay));
-  {
-    DialogAnswers addMany({QMessageBox::Yes});
-    QVERIFY(doPaste(QStringLiteral("Day 1\nDay 2")));
-    QVERIFY(addMany.accepted());
-  }
-  QVERIFY(findItemByTitle(QStringLiteral("Day 1")));
-  QCOMPARE(findItemByTitle(QStringLiteral("Day 1"))->m_fields.m_myDay, today);
-  QVERIFY(findItemByTitle(QStringLiteral("Day 2")));
-  QCOMPARE(findItemByTitle(QStringLiteral("Day 2"))->m_fields.m_myDay, today);
-
-  QVERIFY(selectView(window, TodoViewKind::Important));
-  {
-    DialogAnswers addMany({QMessageBox::Yes});
-    QVERIFY(doPaste(QStringLiteral("Imp 1\nImp 2")));
-    QVERIFY(addMany.accepted());
-  }
-  QVERIFY(findItemByTitle(QStringLiteral("Imp 1")));
-  QVERIFY(findItemByTitle(QStringLiteral("Imp 1"))->m_fields.m_important);
-  QVERIFY(findItemByTitle(QStringLiteral("Imp 2")));
-  QVERIFY(findItemByTitle(QStringLiteral("Imp 2"))->m_fields.m_important);
-
-  QVERIFY(selectView(window, TodoViewKind::Planned));
-  {
-    DialogAnswers addMany({QMessageBox::Yes});
-    QVERIFY(doPaste(QStringLiteral("Plan 1\nPlan 2")));
-    QVERIFY(addMany.accepted());
-  }
-  QVERIFY(findItemByTitle(QStringLiteral("Plan 1")));
-  QCOMPARE(findItemByTitle(QStringLiteral("Plan 1"))->m_fields.m_due, today);
-  QVERIFY(findItemByTitle(QStringLiteral("Plan 2")));
-  QCOMPARE(findItemByTitle(QStringLiteral("Plan 2"))->m_fields.m_due, today);
-
-  // Selection clipboard middle-click Cancel preserves draft cursor and selection.
-  if (!contextMenu && QApplication::clipboard()->supportsSelection()) {
-    QVERIFY(selectView(window, TodoViewKind::List, QStringLiteral("id:work")));
-    addTask->setText(QStringLiteral("Keep me"));
-    addTask->setSelection(5, 2);
-    QVERIFY(setClipboardText(QStringLiteral("Sel 1\nSel 2"), QClipboard::Selection));
-    QVERIFY(activate(addTask));
-    DialogAnswers cancel({QMessageBox::Cancel});
-    QTest::mouseClick(addTask, Qt::MiddleButton, Qt::NoModifier, QPoint(4, addTask->height() / 2));
-    QVERIFY(cancel.accepted());
-    QCOMPARE(addTask->text(), QStringLiteral("Keep me"));
-    QCOMPARE(addTask->selectedText(), QStringLiteral("me"));
-    QCOMPARE(addTask->cursorPosition(), 7);
-  }
-
-  QCOMPARE(rejected.size(), 0);
-}
-
-void TestTodoViewWindow::taskAddWidgetStandaloneReuse() {
-  TodoTaskAddWidget widget(*m_services);
-  widget.resize(480, 48);
-  widget.show();
-  QVERIFY(QTest::qWaitForWindowExposed(&widget));
-
-  QString currentList = QStringLiteral("inbox");
-  widget.setSelectedListName(QStringLiteral("Inbox"));
-  widget.setListOptionsProvider([&]() -> QVector<TodoTaskAddWidget::ListOption> {
-    return {
-        {QStringLiteral("Inbox"), QStringLiteral("inbox"), currentList == QStringLiteral("inbox")},
-        {QStringLiteral("Work"), QStringLiteral("work"), currentList == QStringLiteral("work")},
-    };
-  });
-
-  QSignalSpy singleSpy(&widget, &TodoTaskAddWidget::taskSubmitted);
-  QSignalSpy multiSpy(&widget, &TodoTaskAddWidget::multipleTasksSubmitted);
-  QSignalSpy listSpy(&widget, &TodoTaskAddWidget::listSelected);
-  QSignalSpy dueSpy(&widget, &TodoTaskAddWidget::dueDateChanged);
-
-  // List selection menu works standalone.
-  QVERIFY(activate(widget.selectListButton()));
-  QTest::mouseClick(widget.selectListButton(), Qt::LeftButton);
-  QTRY_VERIFY(qobject_cast<QMenu *>(QApplication::activePopupWidget()));
-  auto *listMenu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-  QCOMPARE(listMenu->objectName(), QStringLiteral("todoSelectListMenu"));
-  QAction *workAction = nullptr;
-  for (auto *act : listMenu->actions()) {
-    if (act->data().toString() == QStringLiteral("work")) {
-      workAction = act;
-      break;
-    }
-  }
-  QVERIFY(workAction);
-  QTest::mouseClick(listMenu, Qt::LeftButton, Qt::NoModifier,
-                    listMenu->actionGeometry(workAction).center());
-  QCOMPARE(listSpy.size(), 1);
-  QCOMPARE(listSpy.first().first().toString(), QStringLiteral("work"));
-  currentList = QStringLiteral("work");
-  widget.setSelectedListName(QStringLiteral("Work"));
-  QVERIFY(widget.selectListButton()->toolTip().contains(QStringLiteral("Work")));
-
-  // Due date menu works standalone.
-  const QDate today(2026, 6, 10);
-  widget.setToday(today);
-  QVERIFY(chooseButtonMenu(widget.dueDateButton(), "todoAddDueTomorrowAction"));
-  QCOMPARE(dueSpy.size(), 1);
-  QCOMPARE(dueSpy.first().first().toDate(), today.addDays(1));
-  QCOMPARE(widget.dueDate(), today.addDays(1));
-
-  // Single-task submit via Enter.
-  QVERIFY(activate(widget.input()));
-  widget.input()->setText(QStringLiteral("  Buy milk  "));
-  QTest::keyClick(widget.input(), Qt::Key_Return);
-  QCOMPARE(singleSpy.size(), 1);
-  QCOMPARE(singleSpy.first().first().toString(), QStringLiteral("Buy milk"));
-
-  const auto setClipboardText = [](const QString &p_text) {
-    for (int i = 0; i < 10; ++i) {
-      QApplication::clipboard()->setText(p_text, QClipboard::Clipboard);
-      if (QApplication::clipboard()->text(QClipboard::Clipboard) == p_text) {
-        return true;
-      }
-      QTest::qWait(20);
-    }
-    return QApplication::clipboard()->text(QClipboard::Clipboard) == p_text;
-  };
-
-  // Standalone keyboard multi-line paste: Yes emits multipleTasksSubmitted.
-  widget.clearInput();
-  QVERIFY(setClipboardText(QStringLiteral("Task 1\n\nTask 2")));
-  {
-    DialogAnswers addMany({QMessageBox::Yes});
-    QTest::keySequence(widget.input(), QKeySequence(QKeySequence::Paste));
-    QVERIFY(addMany.accepted());
-  }
-  QCOMPARE(multiSpy.size(), 1);
-  QCOMPARE(multiSpy.first().first().toStringList(),
-           (QStringList{QStringLiteral("Task 1"), QStringLiteral("Task 2")}));
-  QVERIFY(widget.text().isEmpty());
-
-  // Standalone context-menu multi-line paste: No replaces newlines with spaces in input.
-  QVERIFY(setClipboardText(QStringLiteral("Part 1\r\nPart 2")));
-  {
-    DialogAnswers oneTask({QMessageBox::No});
-    QVERIFY(chooseMenu(widget.input(), widget.input()->rect().center(), QStringLiteral("Paste")));
-    QVERIFY(oneTask.accepted());
-  }
-  QCOMPARE(multiSpy.size(), 1);
-  QCOMPARE(widget.text(), QStringLiteral("Part 1 Part 2"));
-}
-
-void TestTodoViewWindow::addTodoTasksControllerBackendAndSubmit() {
-  const QString defaultNb = m_notebooks->buildAbsolutePath(m_notebook, {});
-  QVERIFY(m_config->getSessionConfig().getTodoStickerFilePath().isEmpty());
-
-  // Default backend resolution creates and persists My TODOs.todo.
-  AddTodoTasksController controller(*m_services);
-  controller.setDefaultNotebookPathForTest(defaultNb);
-  QString error;
-  QVERIFY2(controller.loadBackend(&error), qPrintable(error));
-  QVERIFY(!controller.getFilePath().isEmpty());
-  QCOMPARE(m_config->getSessionConfig().getTodoStickerFilePath(), controller.getFilePath());
-  QVERIFY(!controller.getListDestinations().isEmpty());
-  QCOMPARE(controller.getListDestinations().first().m_key, QString());
-
-  // Switch to a configured .todo file with custom groups and root lists.
-  const QString customPath = absolute(QStringLiteral("add-todo-target.todo"));
-  {
-    QFile file(customPath);
-    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-    file.write(c_source);
-  }
-  m_config->getSessionConfig().setTodoStickerFilePath(customPath);
-
-  QVERIFY2(controller.loadBackend(&error), qPrintable(error));
-  QCOMPARE(QFileInfo(controller.getFilePath()).canonicalFilePath(),
-           QFileInfo(customPath).canonicalFilePath());
-  const auto dests = controller.getListDestinations();
-  QVERIFY(dests.size() >= 3);
-  QCOMPARE(dests.first().m_key, QString());
-
-  controller.setSelectedListKey(QStringLiteral("id:personal"));
-  const QDate due(2026, 7, 4);
-  controller.setDueDate(due);
-
-  QSignalSpy finished(&controller, &AddTodoTasksController::submitFinished);
-  QVERIFY2(controller.submitTasks({QStringLiteral("Batch A"), QStringLiteral("Batch B")}, &error),
-           qPrintable(error));
-  QTRY_COMPARE(finished.size(), 1);
-  QVERIFY(finished.first().at(0).toBool());
-  QVERIFY(finished.first().at(1).toBool());
-
-  // Verify tasks persisted to the configured .todo file.
-  QFile readBack(customPath);
-  QVERIFY(readBack.open(QIODevice::ReadOnly));
-  const auto updated = TodoDocument::parse(QString::fromUtf8(readBack.readAll()));
-  QVERIFY(updated.isValid());
-  const auto *personal = updated.findList(QStringLiteral("id:personal"));
-  QVERIFY(personal);
-  QVERIFY(personal->m_items.size() >= 2);
-  QCOMPARE(personal->m_items.at(personal->m_items.size() - 2).m_fields.m_title,
-           QStringLiteral("Batch A"));
-  QCOMPARE(personal->m_items.at(personal->m_items.size() - 2).m_fields.m_due, due);
-  QCOMPARE(personal->m_items.at(personal->m_items.size() - 1).m_fields.m_title,
-           QStringLiteral("Batch B"));
-  QCOMPARE(personal->m_items.at(personal->m_items.size() - 1).m_fields.m_due, due);
-
-  // Source note link formatting: relative (with/without leading dot), entity/special chars,
-  // and cross-notebook file:// URL.
-  {
-    auto &mdCfg = m_config->getEditorConfig().getMarkdownEditorConfig();
-    const QJsonObject origJson = mdCfg.toJson();
-    auto setPrependDot = [&](bool p_val) {
-      QJsonObject obj = mdCfg.toJson();
-      obj[QStringLiteral("prependDotInRelativeLink")] = p_val;
-      mdCfg.fromJson(obj);
-    };
-    const QString specialPath = absolute(QStringLiteral("A&amp;(1) [x].md"));
-    controller.setSourceFile(specialPath, m_notebook);
-
-    setPrependDot(false);
-    QCOMPARE(controller.buildSourceNote(),
-             QStringLiteral("Source: [A\\&amp;(1) \\[x\\].md](A%26amp%3B%281%29%20%5Bx%5D.md)"));
-
-    setPrependDot(true);
-    QCOMPARE(controller.buildSourceNote(),
-             QStringLiteral("Source: [A\\&amp;(1) \\[x\\].md](./A%26amp%3B%281%29%20%5Bx%5D.md)"));
-
-    mdCfg.fromJson(origJson);
-    controller.setSourceFile(specialPath, QStringLiteral("other-notebook-id"));
-    const QString crossNote = controller.buildSourceNote();
-    const QString crossPrefix = QStringLiteral("Source: [A\\&amp;(1) \\[x\\].md](");
-    QVERIFY(crossNote.startsWith(crossPrefix + QStringLiteral("file://")));
-    QVERIFY(crossNote.endsWith(QStringLiteral("/A%26amp;%281%29%20%5Bx%5D.md)")));
-    QVERIFY(!crossNote.contains(QStringLiteral("A&amp;")));
-    const QString crossUrlStr =
-        crossNote.mid(crossPrefix.size(), crossNote.size() - crossPrefix.size() - 1);
-    QCOMPARE(QDir::cleanPath(QUrl(crossUrlStr, QUrl::StrictMode).toLocalFile()),
-             QDir::cleanPath(specialPath));
-  }
-  // Stale snapshot: submitting again against the old loaded snapshot fails without installing.
-  finished.clear();
-  QVERIFY(controller.submitTasks({QStringLiteral("Stale task")}, &error));
-  QTRY_COMPARE(finished.size(), 1);
-  QVERIFY(!finished.first().at(0).toBool());
-  QVERIFY(!finished.first().at(1).toBool());
-  QVERIFY(!finished.first().at(2).toString().isEmpty());
-
-  // Resolving another notebook file must not evict the configured file's ownership.
-  const QString otherPath = absolute(QStringLiteral("other-candidate.todo"));
-  {
-    QFile file(otherPath);
-    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-    file.write(c_source);
-  }
-  NodeIdentifier otherNode;
-  QString otherCanonical;
-  QVERIFY(
-      TodoBackingFile::resolveFile(*m_services, otherPath, &otherNode, &otherCanonical, &error));
-
-  // Closed notebook reload is rejected repeatedly and across fresh controllers.
-  QVERIFY(m_notebooks->closeNotebook(m_notebook));
-  error.clear();
-  QVERIFY(!controller.loadBackend(&error));
-  QVERIFY(error.contains(QStringLiteral("closed"), Qt::CaseInsensitive));
-  error.clear();
-  QVERIFY(!controller.loadBackend(&error));
-  QVERIFY(error.contains(QStringLiteral("closed"), Qt::CaseInsensitive));
-  AddTodoTasksController freshController(*m_services);
-  error.clear();
-  QVERIFY(!freshController.loadBackend(&error));
-  QVERIFY(error.contains(QStringLiteral("closed"), Qt::CaseInsensitive));
-}
-
-void TestTodoViewWindow::addTodoTasksDialogFromSelection() {
-  const QString targetPath = absolute(QStringLiteral("dialog-target.todo"));
-  {
-    QFile file(targetPath);
-    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-    file.write(c_source);
-  }
-  m_config->getSessionConfig().setTodoStickerFilePath(targetPath);
-
-  auto readRaw = [&]() {
-    QFile file(targetPath);
-    const bool opened = file.open(QIODevice::ReadOnly);
-    return opened ? file.readAll() : QByteArray{};
-  };
-  auto readDoc = [&]() { return TodoDocument::parse(QString::fromUtf8(readRaw())); };
-  const QByteArray initialRaw = readRaw();
-  const int initialPersonal = readDoc().findList(QStringLiteral("id:personal"))->m_items.size();
-
-  // Multi-line Cancel aborts before opening the dialog.
-  {
-    DialogAnswers cancel({QMessageBox::Cancel});
-    QVERIFY(!AddTodoTasksDialog::runFromSelection(*m_services, QStringLiteral("Line 1\nLine 2"),
-                                                  nullptr));
-    QVERIFY(cancel.accepted());
-  }
-  QCOMPARE(readRaw(), initialRaw);
-  // Multi-line Yes -> choose Personal + Tomorrow, then Cancel dialog: 0 tasks created.
-  {
-    DialogAnswers yes({QMessageBox::Yes});
-    QTimer driver;
-    driver.setInterval(15);
-    bool handled = false;
-    connect(&driver, &QTimer::timeout, &driver, [&]() {
-      if (handled)
-        return;
-      for (auto *w : QApplication::topLevelWidgets()) {
-        auto *dlg = qobject_cast<AddTodoTasksDialog *>(w);
-        if (dlg && dlg->isVisible()) {
-          handled = true;
-          driver.stop();
-          auto *list = dlg->findChild<QListWidget *>(QStringLiteral("addTodoTasksList"));
-          QVERIFY(list && list->count() == 2);
-          dlg->reject();
-          return;
-        }
-      }
-    });
-    driver.start();
-    QVERIFY(
-        !AddTodoTasksDialog::runFromSelection(*m_services, QStringLiteral("One\n\nTwo"), nullptr));
-    QVERIFY(yes.accepted());
-    QVERIFY(handled);
-  }
-  QCOMPARE(readRaw(), initialRaw);
-  // Multi-line Yes -> pick Personal + Tomorrow and click OK: creates 2 tasks.
-  {
-    DialogAnswers yes({QMessageBox::Yes});
-    QTimer driver;
-    driver.setInterval(15);
-    bool handled = false;
-    connect(&driver, &QTimer::timeout, &driver, [&]() {
-      if (handled)
-        return;
-      for (auto *w : QApplication::topLevelWidgets()) {
-        auto *dlg = qobject_cast<AddTodoTasksDialog *>(w);
-        if (dlg && dlg->isVisible()) {
-          handled = true;
-          driver.stop();
-          auto *listBtn = dlg->findChild<QToolButton *>(QStringLiteral("addTodoSelectList"));
-          auto *dueBtn = dlg->findChild<QToolButton *>(QStringLiteral("addTodoDueDate"));
-          auto *okBtn = dlg->findChild<QPushButton *>(QStringLiteral("addTodoAccept"));
-          QVERIFY(listBtn && dueBtn && okBtn);
-          listBtn->click();
-          QTRY_VERIFY(qobject_cast<QMenu *>(QApplication::activePopupWidget()));
-          auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-          for (auto *act : menu->actions()) {
-            if (act->data().toString() == QStringLiteral("id:personal")) {
-              act->trigger();
-              break;
-            }
-          }
-          menu->close();
-          QVERIFY(chooseButtonMenu(dueBtn, "todoAddDueTomorrowAction"));
-          okBtn->click();
-          return;
-        }
-      }
-    });
-    driver.start();
-    QVERIFY(AddTodoTasksDialog::runFromSelection(*m_services, QStringLiteral("Alpha\r\n\r\nBeta"),
-                                                 nullptr));
-    QVERIFY(yes.accepted());
-    QVERIFY(handled);
-  }
-  {
-    const auto doc = readDoc();
-    const auto *personal = doc.findList(QStringLiteral("id:personal"));
-    QVERIFY(personal);
-    QCOMPARE(personal->m_items.size(), initialPersonal + 2);
-    QCOMPARE(personal->m_items.at(initialPersonal).m_fields.m_title, QStringLiteral("Alpha"));
-    QCOMPARE(personal->m_items.at(initialPersonal).m_fields.m_due, QDate::currentDate().addDays(1));
-    QCOMPARE(personal->m_items.at(initialPersonal + 1).m_fields.m_title, QStringLiteral("Beta"));
-  }
-
-  // Multi-line No ("One Task") -> 1 space-joined task in dialog; OK creates 1 task.
-  {
-    DialogAnswers one({QMessageBox::No});
-    QTimer driver;
-    driver.setInterval(15);
-    bool handled = false;
-    connect(&driver, &QTimer::timeout, &driver, [&]() {
-      if (handled)
-        return;
-      for (auto *w : QApplication::topLevelWidgets()) {
-        auto *dlg = qobject_cast<AddTodoTasksDialog *>(w);
-        if (dlg && dlg->isVisible()) {
-          handled = true;
-          driver.stop();
-          auto *list = dlg->findChild<QListWidget *>(QStringLiteral("addTodoTasksList"));
-          auto *okBtn = dlg->findChild<QPushButton *>(QStringLiteral("addTodoAccept"));
-          QVERIFY(list && okBtn);
-          QCOMPARE(list->count(), 1);
-          QCOMPARE(list->item(0)->text(), QStringLiteral("Part A Part B"));
-          okBtn->click();
-          return;
-        }
-      }
-    });
-    driver.start();
-    QVERIFY(AddTodoTasksDialog::runFromSelection(*m_services, QStringLiteral("Part A\nPart B"),
-                                                 nullptr));
-    QVERIFY(one.accepted());
-    QVERIFY(handled);
-  }
-  QVERIFY(QString::fromUtf8(readRaw()).contains(QStringLiteral("Part A Part B")));
-
-  // Cancelled before-save hook keeps dialog open (not installed) and allows retry.
-  {
-    bool blockSave = true;
-    const int hookId = m_hooks->addAction<BufferEvent>(
-        HookNames::FileBeforeSave, [&](HookContext &p_ctx, const BufferEvent &) {
-          if (blockSave) {
-            p_ctx.cancel();
-          }
-        });
-    const auto removeHook = qScopeGuard([&]() { m_hooks->removeAction(hookId); });
-    AddTodoTasksController controller(*m_services);
-    QString err;
-    QVERIFY2(controller.loadBackend(&err), qPrintable(err));
-    AddTodoTasksDialog dlg(*m_services, &controller, {QStringLiteral("Retryable task")});
-    auto *okBtn = dlg.findChild<QPushButton *>(QStringLiteral("addTodoAccept"));
-    auto *errLbl = dlg.findChild<QLabel *>(QStringLiteral("addTodoErrorLabel"));
-    QVERIFY(okBtn && errLbl);
-    int step = 0;
-    QTimer driver;
-    driver.setInterval(20);
-    connect(&driver, &QTimer::timeout, &driver, [&]() {
-      if (!dlg.isVisible())
-        return;
-      if (step == 0) {
-        step = 1;
-        okBtn->click();
-      } else if (step == 1 && errLbl->isVisible() && okBtn->isEnabled()) {
-        step = 2;
-        blockSave = false;
-        okBtn->click();
-        driver.stop();
-      }
-    });
-    driver.start();
-    QCOMPARE(dlg.exec(), QDialog::Accepted);
-    QCOMPARE(step, 2);
-    QVERIFY(QString::fromUtf8(readRaw()).contains(QStringLiteral("Retryable task")));
-  }
-
-  // Protected-note selection displays plaintext warning and rejects on protectedLockingChanged.
-  {
-    AddTodoTasksController controller(*m_services);
-    QString err;
-    QVERIFY2(controller.loadBackend(&err), qPrintable(err));
-    AddTodoTasksDialog dlg(*m_services, &controller, {QStringLiteral("Secret task")}, true);
-    auto *warn = dlg.findChild<QLabel *>(QStringLiteral("addTodoProtectedWarning"));
-    QVERIFY(warn);
-    QVERIFY(warn->text().contains(QStringLiteral("plain text"), Qt::CaseInsensitive));
-    QTimer::singleShot(30, this, [&]() {
-      QMetaObject::invokeMethod(m_buffers->asQObject(), "protectedLockingChanged",
-                                Q_ARG(bool, true));
-    });
-    QCOMPARE(dlg.exec(), QDialog::Rejected);
-    auto *list = dlg.findChild<QListWidget *>(QStringLiteral("addTodoTasksList"));
-    QCOMPARE(list->count(), 0);
-  }
-}
-
-void TestTodoViewWindow::addAsTodoContextMenuAction() {
-  const QString targetPath = absolute(QStringLiteral("ctx-target.todo"));
-  {
-    QFile file(targetPath);
-    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-    file.write(c_source);
-  }
-  m_config->getSessionConfig().setTodoStickerFilePath(targetPath);
-
-  createArea();
-  const Buffer2 textBuf =
-      openNote(QStringLiteral("notes.txt"), QByteArray("First line\nSecond line\n"));
-  QVERIFY(textBuf.isValid());
-  auto *textWin = qobject_cast<TextViewWindow2 *>(m_area->getCurrentViewWindow());
-  QVERIFY(textWin);
-  auto *textEdit = textWin->findChild<vte::VTextEdit *>();
-  QVERIFY(textEdit);
-
-  // Without selection, Add as TODO is absent.
-  {
-    bool hasAddTodo = false;
-    QTimer driver;
-    driver.setInterval(15);
-    connect(&driver, &QTimer::timeout, &driver, [&]() {
-      auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-      if (!menu)
-        return;
-      driver.stop();
-      for (auto *act : menu->actions()) {
-        if (act->objectName() == QLatin1String("addAsTodo")) {
-          hasAddTodo = true;
-        }
-      }
-      menu->close();
-    });
-    driver.start();
-    const QPoint pt = textEdit->viewport()->rect().center();
-    QContextMenuEvent ev(QContextMenuEvent::Mouse, pt, textEdit->viewport()->mapToGlobal(pt));
-    QApplication::sendEvent(textEdit->viewport(), &ev);
-    QVERIFY(!hasAddTodo);
-  }
-
-  // Select "First line": Add as TODO appears directly after Promote as Attachment.
-  QTextCursor cursor = textEdit->textCursor();
-  cursor.setPosition(0);
-  cursor.setPosition(10, QTextCursor::KeepAnchor);
-  textEdit->setTextCursor(cursor);
-  QCOMPARE(textEdit->selectedText(), QStringLiteral("First line"));
-
-  bool directlyAfterPromote = false;
-  bool dialogConfirmed = false;
-  QTimer menuDriver;
-  menuDriver.setInterval(15);
-  connect(&menuDriver, &QTimer::timeout, &menuDriver, [&]() {
-    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-    if (!menu)
-      return;
-    menuDriver.stop();
-    const auto actions = menu->actions();
-    int promoteIdx = -1;
-    int addTodoIdx = -1;
-    QAction *addTodoAct = nullptr;
-    for (int i = 0; i < actions.size(); ++i) {
-      if (actions.at(i)->objectName() == QLatin1String("promoteAsAttachment")) {
-        promoteIdx = i;
-      } else if (actions.at(i)->objectName() == QLatin1String("addAsTodo")) {
-        addTodoIdx = i;
-        addTodoAct = actions.at(i);
-      }
-    }
-    directlyAfterPromote = promoteIdx >= 0 && addTodoIdx == promoteIdx + 1;
-    if (addTodoAct) {
-      addTodoAct->trigger();
-    }
-    menu->close();
-  });
-  menuDriver.start();
-
-  QTimer dlgDriver;
-  dlgDriver.setInterval(15);
-  connect(&dlgDriver, &QTimer::timeout, &dlgDriver, [&]() {
-    for (auto *w : QApplication::topLevelWidgets()) {
-      auto *dlg = qobject_cast<AddTodoTasksDialog *>(w);
-      if (dlg && dlg->isVisible()) {
-        dlgDriver.stop();
-        dialogConfirmed = true;
-        auto *okBtn = dlg->findChild<QPushButton *>(QStringLiteral("addTodoAccept"));
-        QVERIFY(okBtn);
-        okBtn->click();
-        return;
-      }
-    }
-  });
-  dlgDriver.start();
-
-  const QPoint pt = textEdit->viewport()->rect().center();
-  QContextMenuEvent ev(QContextMenuEvent::Mouse, pt, textEdit->viewport()->mapToGlobal(pt));
-  QApplication::sendEvent(textEdit->viewport(), &ev);
-  QTRY_VERIFY(dialogConfirmed);
-  QVERIFY(directlyAfterPromote);
-
-  // Verify task was created AND editor selection was NOT deleted or modified.
-  QTRY_VERIFY([&]() {
-    QFile file(targetPath);
-    if (!file.open(QIODevice::ReadOnly))
-      return false;
-    return QString::fromUtf8(file.readAll()).contains(QStringLiteral("First line"));
-  }());
-  QCOMPARE(textEdit->selectedText(), QStringLiteral("First line"));
-  QCOMPARE(textEdit->toPlainText(), QStringLiteral("First line\nSecond line\n"));
-  {
-    QFile file(targetPath);
-    QVERIFY(file.open(QIODevice::ReadOnly));
-    const auto parsed = TodoDocument::parse(QString::fromUtf8(file.readAll()));
-    QVERIFY(parsed.isValid());
-    const TodoItem *created = nullptr;
-    for (const auto &l : parsed.m_lists) {
-      for (const auto &it : l.m_items) {
-        if (it.m_fields.m_title == QStringLiteral("First line")) {
-          created = &it;
-        }
-      }
-    }
-    QVERIFY(created);
-    QVERIFY(created->m_fields.m_note == QStringLiteral("Source: [notes.txt](notes.txt)") ||
-            created->m_fields.m_note == QStringLiteral("Source: [notes.txt](./notes.txt)"));
-  }
-
-  // Read-only TextViewWindow2 still exposes Add as TODO when selection is non-empty,
-  // while Promote as Attachment is absent.
-  auto *vteEditor = textWin->findChild<vte::VTextEditor *>();
-  QVERIFY(vteEditor);
-  vteEditor->setReadOnly(true);
-  {
-    bool hasPromote = false;
-    bool hasAddTodo = false;
-    QTimer driver;
-    driver.setInterval(15);
-    connect(&driver, &QTimer::timeout, &driver, [&]() {
-      auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-      if (!menu)
-        return;
-      driver.stop();
-      for (auto *act : menu->actions()) {
-        if (act->objectName() == QLatin1String("promoteAsAttachment")) {
-          hasPromote = true;
-        } else if (act->objectName() == QLatin1String("addAsTodo")) {
-          hasAddTodo = true;
-        }
-      }
-      menu->close();
-    });
-    driver.start();
-    const QPoint pt2 = textEdit->viewport()->rect().center();
-    QContextMenuEvent ev2(QContextMenuEvent::Mouse, pt2, textEdit->viewport()->mapToGlobal(pt2));
-    QApplication::sendEvent(textEdit->viewport(), &ev2);
-    QVERIFY(!hasPromote);
-    QVERIFY(hasAddTodo);
-  }
 }
 
 void TestTodoViewWindow::pasteNewlineUndoAndSelectionBoundaries() {
