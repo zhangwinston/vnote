@@ -364,7 +364,7 @@ bool AddTodoTasksDialog::runFromSelection(ServiceLocator &p_services, const QStr
       return false;
     }
     if (answer == QMessageBox::No) {
-      titles = {sanitizeSingleLine(p_selectedText).trimmed()};
+      titles = QStringList{sanitizeSingleLine(p_selectedText).trimmed()};
     } else if (answer != QMessageBox::Yes) {
       return false;
     }
