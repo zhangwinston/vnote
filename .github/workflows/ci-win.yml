@@ -2,9 +2,9 @@ name: CI-Windows
 
 on:
   push:
-    branches: [ master ]
+    branches: [ qt5 ]
   pull_request:
-    branches: [ master ]
+    branches: [ qt5 ]
 
   # Allows you to run this workflow manually from the Actions tab.
   workflow_dispatch:
@@ -367,7 +367,7 @@ jobs:
         # builds) skip manifest/delta generation entirely; those channels never
         # publish update assets, so producing them only risks failing the build.
         # The external updater is x64-only, so ARM64 publishes no update assets.
-        if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, '[Release]') && !matrix.config.artifact_suffix
+        if: github.ref == 'refs/heads/qt5' && startsWith(github.event.head_commit.message, '[Release]') && !matrix.config.artifact_suffix
         shell: pwsh
         working-directory: ${{runner.workspace}}/build
         env:
@@ -385,7 +385,7 @@ jobs:
           # keyed on "was this a tag build": this repo cuts releases from a
           # master push and creates the tag afterwards via ncipollo, so a
           # tag-based rule would stamp every official release "continuous".
-          $isRelease = ('${{ github.ref }}' -eq 'refs/heads/master') -and
+          $isRelease = ('${{ github.ref }}' -eq 'refs/heads/qt5') -and
                        ('${{ startsWith(github.event.head_commit.message, '[Release]') }}' -eq 'true')
           $channel = if ($isRelease) { 'stable' } else { 'continuous' }
           Write-Host "Update channel: $channel"
@@ -450,13 +450,13 @@ jobs:
       - name: Assert update manifest channel
         # Only runs when the previous step generated the manifests, i.e. on a
         # `[Release]` master push.
-        if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, '[Release]') && !matrix.config.artifact_suffix
+        if: github.ref == 'refs/heads/qt5' && startsWith(github.event.head_commit.message, '[Release]') && !matrix.config.artifact_suffix
         shell: pwsh
         working-directory: ${{runner.workspace}}/build
         run: |
           # The channel field is what stops a continuous build from ever being
           # accepted as a delta base, so it is asserted rather than trusted.
-          $isRelease = ('${{ github.ref }}' -eq 'refs/heads/master') -and
+          $isRelease = ('${{ github.ref }}' -eq 'refs/heads/qt5') -and
                        ('${{ startsWith(github.event.head_commit.message, '[Release]') }}' -eq 'true')
           $expected = if ($isRelease) { 'stable' } else { 'continuous' }
 
@@ -644,7 +644,7 @@ jobs:
         # assertions unsatisfiable and (b) republishes the official release as a
         # continuous prerelease.
         if: >-
-          github.ref == 'refs/heads/master' &&
+          github.ref == 'refs/heads/qt5' &&
           !startsWith(github.event.head_commit.message, '[Release]')
         shell: bash
         working-directory: ${{runner.workspace}}/build
@@ -682,7 +682,7 @@ jobs:
           gh release upload continuous-build "$STABLE" --clobber
 
       - name: Compose release artifact list
-        if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, '[Release]')
+        if: github.ref == 'refs/heads/qt5' && startsWith(github.event.head_commit.message, '[Release]')
         shell: pwsh
         run: |
           # FORWARD SLASHES ONLY. ncipollo resolves `artifacts:` through the
@@ -721,7 +721,7 @@ jobs:
           Write-Host "Release artifacts: $($list -join ', ')"
 
       - name: Release
-        if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, '[Release]')
+        if: github.ref == 'refs/heads/qt5' && startsWith(github.event.head_commit.message, '[Release]')
         uses: ncipollo/release-action@v1.11.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
